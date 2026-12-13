@@ -10,6 +10,7 @@ api.interceptors.response.use(
   (e) => {
     if (
       e.response?.status === 401 &&
+      e.config?.url !== "/auth/me" &&
       !["/", "/login", "/signup", "/reset"].includes(location.pathname)
     )
       location.replace("/login");

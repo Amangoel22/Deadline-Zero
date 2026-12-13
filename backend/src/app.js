@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import express from "express";
 import helmet from "helmet";
 import cors from "cors";
@@ -33,7 +34,8 @@ app.use(
     allowedHeaders: ["Content-Type", "X-Deadline-Zero"],
   }),
 );
-app.get("/", (req, res) => res.json({ success: true }));
+const serveWeb = process.env.SERVE_WEB === "true";
+app.get(serveWeb ? "/health" : "/", (req, res) => res.json({ success: true }));
 app.use(
   "/api",
   rateLimit({
@@ -46,6 +48,14 @@ app.use(
 );
 app.use("/api/auth", auth);
 app.use("/api", protect, api);
+if (serveWeb) {
+  const dist = fileURLToPath(new URL("../../frontend/dist/", import.meta.url));
+  app.use(express.static(dist));
+  app.get(/^\/(?!api(?:\/|$)).*/, (req, res, next) => {
+    if (!req.accepts("html")) return next();
+    res.sendFile("index.html", { root: dist });
+  });
+}
 app.use((req, res) => res.status(404).json({ message: "Not found" }));
 app.use((err, req, res, _next) => {
   const status =
@@ -54,18 +64,16 @@ app.use((err, req, res, _next) => {
       : { P2025: 404, P2002: 409, P2003: 409, P2034: 409 }[err.code] ||
         ([400, 413, 415, 429].includes(err.status) ? err.status : 500);
   if (status === 500) console.error("Request failed", req.method, err.name);
-  res
-    .status(status)
-    .json({
-      message:
-        {
-          400: "Invalid input",
-          404: "Not found or expired",
-          409: "Conflict. Refresh and try again.",
-          413: "Request too large",
-          415: "Unsupported format",
-          429: "Try again later",
-        }[status] || "Request failed",
-    });
+  res.status(status).json({
+    message:
+      {
+        400: "Invalid input",
+        404: "Not found or expired",
+        409: "Conflict. Refresh and try again.",
+        413: "Request too large",
+        415: "Unsupported format",
+        429: "Try again later",
+      }[status] || "Request failed",
+  });
 });
 export default app;

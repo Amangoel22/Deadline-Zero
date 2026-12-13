@@ -39,6 +39,7 @@ Create a test account with a password of 8–128 characters. Save a routine, cre
 | Variable | Location | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Backend | PostgreSQL connection string for Prisma. The example uses `postgresql://localhost:5432/deadline_zero`. |
+| `SERVE_WEB` | Backend | Set to `true` to serve the built frontend and API together. Health check moves from `/` to `/health`. |
 | `APP_ORIGIN` | Backend | Exact browser origin. Defaults to `http://localhost:3000` in development. Production requires HTTPS with no path or trailing slash. |
 | `PORT` | Backend | Defaults to `4000`. The local Vite proxy targets this port. |
 | `NODE_ENV` | Backend | Set to `production` on the deployed API to enable secure cookies and production origin checks. |
@@ -241,6 +242,23 @@ Backend tests cover authentication and recovery, account isolation, task paginat
 Run `npm audit` separately in the root, backend and frontend directories.
 
 ## Deployment
+
+### Render with one public URL
+
+Use a Node web service with the repository root as its working directory. This keeps browser requests to `/api` on the same origin as the site. The existing API-only configuration still works when `SERVE_WEB` is unset.
+
+| Setting | Value |
+| --- | --- |
+| Build | `npm ci --prefix backend --include=dev && npm --prefix backend run generate && npm ci --prefix frontend --include=dev && npm --prefix frontend run lint && npm --prefix frontend run build` |
+| Start | `npm --prefix backend start` |
+| Health check | `/health` |
+| Environment | `NODE_ENV=production`, `SERVE_WEB=true`, `VITE_API_URL=/api` |
+| Site | Set `APP_ORIGIN` to the exact public HTTPS origin with no trailing slash. Use that URL in the browser. |
+| Database | Set the secret `DATABASE_URL` in the service. Apply pending migrations following the upgrade instructions before launching. |
+
+If sign-in fails, check the HTTP statuses without sharing passwords or cookies. A 401 from `POST /api/auth/login` indicates rejected credentials. An account that predates migration 0002 may require [account recovery](#account-recovery). A successful signup or login followed by a 401 from `GET /api/auth/me` indicates a missing or invalid session. Verify the web origin, API path and cookie settings. A 403 on the submission points to the request origin or required header.
+
+### Other deployment options
 
 - Build the frontend with its intended public API path. Serve `frontend/dist/` over HTTPS. Route `/api/*` to Express before applying the [SPA fallback](frontend/public/_redirects) to client routes. This lets users refresh a page such as `/dashboard`.
 - Install backend dependencies, generate Prisma Client and run `npm --prefix backend start`. Keep Prisma CLI tooling available for migrations and generation. Set `NODE_ENV=production` and the exact HTTPS `APP_ORIGIN`. Prefer a single HTTPS origin for both services. Cross-site deployments need additional cookie and CSRF design.

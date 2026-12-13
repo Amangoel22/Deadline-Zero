@@ -1,4 +1,4 @@
-import { isAxiosError } from "axios";
+import PasswordInput from "../components/PasswordInput";
 import { Mark } from "../components/Brand";
 import { notifySession } from "../context/Session";
 import { Link, useNavigate } from "react-router-dom";
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { motion } from "motion/react";
 import { useState } from "react";
-import { signup } from "../lib/auth.service";
+import { authError, signup } from "../lib/auth.service";
 
 export default function Signup() {
   const [error, setError] = useState("");
@@ -24,19 +24,19 @@ export default function Signup() {
     setError("");
 
     try {
-      await signup({
+      const account = await signup({
         name,
         email,
         password,
       });
 
       notifySession();
-      navigate("/onboarding");
+      navigate("/onboarding", {
+        replace: true,
+        state: { authFlow: "signup", expectedUser: account.id },
+      });
     } catch (err) {
-      setError(
-        (isAxiosError(err) && err.response?.data?.message) ||
-          "Unable to continue. Please try again.",
-      );
+      setError(authError(err));
     } finally {
       setBusy(false);
     }
@@ -75,6 +75,8 @@ export default function Signup() {
             </label>
             <Input
               id="text"
+              name="name"
+              autoComplete="name"
               type="text"
               required
               maxLength={80}
@@ -94,6 +96,8 @@ export default function Signup() {
             </label>
             <Input
               id="email"
+              name="email"
+              autoComplete="username"
               type="email"
               required
               maxLength={254}
@@ -111,17 +115,7 @@ export default function Signup() {
             >
               Password
             </label>
-            <Input
-              id="password"
-              type="password"
-              required
-              maxLength={128}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              minLength={8}
-              placeholder="Enter a strong password..."
-              className="bg-white/5 border-white/10 h-11 px-4 text-sm focus-visible:ring-1 focus-visible:ring-primary/50"
-            />
+            <PasswordInput value={password} onChange={setPassword} creating />
           </div>
 
           {error && (
@@ -134,7 +128,7 @@ export default function Signup() {
             type="submit"
             className="w-full h-11 mt-6 font-medium"
           >
-            Continue
+            {busy ? "Creating account…" : "Continue"}
           </Button>
         </form>
 

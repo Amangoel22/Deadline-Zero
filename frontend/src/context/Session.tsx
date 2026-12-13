@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect } from "react";
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation, Link } from "react-router-dom";
 import { TaskProvider } from "./TaskContext";
 import { RoutineProvider } from "./RoutineContext";
 import api from "../lib/api";
@@ -13,40 +13,93 @@ export function useAccount() {
 }
 export function Session() {
   const [user, setUser] = useState<Profile | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { state } = useLocation();
+  const [arrival] = useState(state);
+  const [failed, setFailed] = useState("");
+  const [attempt, retry] = useState(0);
   useEffect(() => {
     let current = true;
     api
       .get("/auth/me")
       .then((r) => {
-        if (current) setUser(r.data.data);
+        if (!current) return;
+        const profile = r.data?.data;
+        if (
+          !profile?.id ||
+          (arrival?.expectedUser && profile.id !== arrival.expectedUser)
+        ) {
+          setFailed(
+            "The site could not verify your account. Check your browser’s session settings.",
+          );
+          return;
+        }
+        setUser(profile);
+        if (arrival?.authFlow)
+          window.history.replaceState(
+            { ...window.history.state, usr: null },
+            "",
+          );
       })
-      .catch(() => {
-        if (current) setFailed(true);
+      .catch((err) => {
+        if (!current) return;
+        if (err.response?.status === 401) {
+          if (!arrival?.authFlow) {
+            location.replace("/login");
+            return;
+          }
+          setFailed(
+            (arrival.authFlow === "signup"
+              ? "Your account was created. "
+              : "Your login was accepted. ") +
+              "The browser didn’t keep the session. Check that cookies are allowed, then retry.",
+          );
+        } else
+          setFailed(
+            "Couldn’t check your session. Check your connection and retry.",
+          );
       });
     const change = () => {
       clearPrivateData();
       location.reload();
     };
-    const channel = new BroadcastChannel("dz-session");
-    channel.onmessage = (event) => {
-      if (event.data !== tabId) change();
-    };
+    const channel =
+      typeof BroadcastChannel === "undefined"
+        ? null
+        : new BroadcastChannel("dz-session");
+    if (channel)
+      channel.onmessage = (event) => {
+        if (event.data !== tabId) change();
+      };
     const restored = (e: PageTransitionEvent) => {
       if (e.persisted) change();
     };
     window.addEventListener("pageshow", restored);
     return () => {
       current = false;
-      channel.close();
+      channel?.close();
       window.removeEventListener("pageshow", restored);
     };
-  }, []);
+  }, [attempt, arrival]);
   if (failed)
     return (
-      <button onClick={() => location.reload()}>
-        Could not load your account. Retry
-      </button>
+      <main className="mx-auto mt-24 max-w-lg space-y-5 p-6">
+        <h1 className="text-2xl font-semibold">Session unavailable</h1>
+        <p role="alert">{failed}</p>
+        <div className="flex flex-wrap gap-3">
+          <button
+            className="action-primary"
+            onClick={() => {
+              setFailed("");
+              retry((n) => n + 1);
+            }}
+          >
+            Retry session check
+          </button>
+          <Link className="action-secondary" to="/login" replace>
+            Return to sign in
+          </Link>
+        </div>
+      </main>
     );
   if (!user) return <p>Checking session…</p>;
   return (
@@ -70,6 +123,7 @@ function clearPrivateData() {
 }
 export function notifySession() {
   clearPrivateData();
+  if (typeof BroadcastChannel === "undefined") return;
   const c = new BroadcastChannel("dz-session");
   c.postMessage(tabId);
   c.close();

@@ -1,4 +1,5 @@
 import { isAxiosError } from "axios";
+import PasswordInput from "../components/PasswordInput";
 import { Mark } from "../components/Brand";
 import { notifySession } from "../context/Session";
 import { Link, useNavigate } from "react-router-dom";
@@ -6,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { motion } from "motion/react";
 import { useState } from "react";
-import { login } from "../lib/auth.service";
+import { authError, login } from "../lib/auth.service";
 
 export default function Login() {
   const [error, setError] = useState("");
+  const [rejected, setRejected] = useState(false);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
 
@@ -21,20 +23,22 @@ export default function Login() {
     if (busy) return;
     setBusy(true);
     setError("");
+    setRejected(false);
 
     try {
-      await login({
+      const account = await login({
         email,
         password,
       });
 
       notifySession();
-      navigate("/dashboard");
+      navigate("/dashboard", {
+        replace: true,
+        state: { authFlow: "login", expectedUser: account.id },
+      });
     } catch (err) {
-      setError(
-        (isAxiosError(err) && err.response?.data?.message) ||
-          "Unable to continue. Please try again.",
-      );
+      setRejected(isAxiosError(err) && err.response?.status === 401);
+      setError(authError(err));
     } finally {
       setBusy(false);
     }
@@ -73,6 +77,8 @@ export default function Login() {
             </label>
             <Input
               id="email"
+              name="email"
+              autoComplete="username"
               type="email"
               required
               maxLength={254}
@@ -99,16 +105,7 @@ export default function Login() {
               </Link>
             </div>
 
-            <Input
-              id="password"
-              type="password"
-              required
-              maxLength={128}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="bg-white/5 border-white/10 h-11 px-4 text-sm focus-visible:ring-1 focus-visible:ring-primary/50"
-            />
+            <PasswordInput value={password} onChange={setPassword} />
           </div>
 
           {error && (
@@ -116,12 +113,21 @@ export default function Login() {
               {error}
             </p>
           )}
+          {rejected && (
+            <p className="text-sm text-neutral-300">
+              Created your account before the password update?{" "}
+              <Link className="text-primary underline" to="/reset">
+                Set a new password
+              </Link>{" "}
+              to continue.
+            </p>
+          )}
           <Button
             disabled={busy}
             type="submit"
             className="w-full h-11 mt-6 font-medium"
           >
-            Sign In
+            {busy ? "Signing in…" : "Sign In"}
           </Button>
         </form>
 
