@@ -2,7 +2,7 @@
   <img src="frontend/public/favicon.svg" width="64" alt="">
   <h1>Deadline Zero</h1>
   <p><strong>What should I work on next, and when can I fit it in?</strong></p>
-  <p><a href="https://frontend-6p1e.onrender.com/"><strong>Open the live app ↗</strong></a> · <a href="#how-planning-works">How planning works</a> · <a href="#run-locally">Run locally</a> · <a href="TECHNICAL.md">Technical guide</a></p>
+  <p><a href="https://backend-og20.onrender.com/"><strong>Open the live app ↗</strong></a> · <a href="#how-planning-works">How planning works</a> · <a href="#run-locally">Run locally</a> · <a href="TECHNICAL.md">Technical guide</a></p>
   <p><code>React 19</code> <code>TypeScript</code> <code>Node.js</code> <code>Express 5</code> <code>Prisma 6</code> <code>PostgreSQL</code></p>
 </div>
 
@@ -10,7 +10,7 @@ Deadline Zero turns your tasks, deadlines and recurring commitments into a seven
 
 ![Dashboard recommending a 30-minute reading task before class, with the portfolio scheduled for 11:45](docs/screenshots/dashboard.png)
 
-**Try it without signing up.** On the [live homepage](https://frontend-6p1e.onrender.com/), switch between **Daily plan**, **Tasks** and **Analytics** to explore the workspace with sample data.
+**Try it without signing up.** On the [live homepage](https://backend-og20.onrender.com/), switch between **Daily plan**, **Tasks** and **Analytics** to explore the workspace with sample data.
 
 ## A morning with Deadline Zero
 
