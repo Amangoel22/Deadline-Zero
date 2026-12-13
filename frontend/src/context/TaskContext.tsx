@@ -1,10 +1,17 @@
-import React, { createContext, useContext, useState, ReactNode, useEffect } from 'react';
-import api from '../lib/api';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  ReactNode,
+  useEffect,
+} from "react";
+import api from "../lib/api";
 
-export type TaskPriority = 'low' | 'medium' | 'high' | 'critical';
-export type TaskCategory = 'College' | 'Coding' | 'Personal' | 'Health' | 'Work';
-export type TaskStatus = 'pending' | 'in-progress' | 'completed';
-export type TaskDifficulty = 'easy' | 'medium' | 'hard';
+export type TaskPriority = "low" | "medium" | "high" | "critical";
+export type TaskCategory =
+  "College" | "Coding" | "Personal" | "Health" | "Work";
+export type TaskStatus = "pending" | "in-progress" | "completed";
+export type TaskDifficulty = "easy" | "medium" | "hard";
 
 export interface Task {
   id: string;
@@ -18,144 +25,133 @@ export interface Task {
   isSplit: boolean;
   notes?: string;
   createdAt: string;
+  plannedFor?: string;
+  slotStart?: string;
+  slotEnd?: string;
+  planMode?: string;
 }
 
+type Draft = Omit<Task, "id" | "createdAt">;
 interface TaskContextType {
   tasks: Task[];
-  addTask: (task: Omit<Task, 'id' | 'createdAt'>) => void;
-  updateTask: (id: string, updates: Partial<Task>) => void;
-  deleteTask: (id: string) => void;
+  loading: boolean;
+  error: boolean;
+  refresh: () => Promise<void>;
+  addTask: (task: Draft) => Promise<void>;
+  updateTask: (id: string, data: Partial<Task>) => Promise<void>;
+  deleteTask: (id: string) => Promise<void>;
 }
-
-const mapBackendToFrontendTask = (backendTask: any): Task => {
-  let status: TaskStatus = 'pending';
-  if (backendTask.status === 'IN_PROGRESS') status = 'in-progress';
-  else if (backendTask.status === 'COMPLETED') status = 'completed';
-
-  let priority: TaskPriority = 'medium';
-  if (backendTask.priority === 'LOW') priority = 'low';
-  else if (backendTask.priority === 'MEDIUM') priority = 'medium';
-  else if (backendTask.priority === 'HIGH') priority = 'high';
-  else if (backendTask.priority === 'CRITICAL') priority = 'critical';
-
+export function fromTask(row: {
+  id: string;
+  title: string;
+  description?: string;
+  category: string;
+  status: string;
+  priority: string;
+  estimatedDuration?: number;
+  deadline?: string;
+  createdAt: string;
+  plannedFor?: string;
+  slotStart?: string;
+  slotEnd?: string;
+  planMode?: string;
+}): Task {
+  const category = row.category.toLowerCase();
   return {
-    id: backendTask.id,
-    title: backendTask.title,
-    deadline: backendTask.deadline || new Date().toISOString(),
-    priority,
-    duration: backendTask.estimatedDuration ? `${backendTask.estimatedDuration} min` : '30 min',
-    difficulty: 'medium',
-    category: (backendTask.category as TaskCategory) || 'Personal',
-    status,
+    id: row.id,
+    title: row.title,
+    category: (category[0].toUpperCase() + category.slice(1)) as TaskCategory,
+    deadline: row.deadline || "",
+    priority: row.priority.toLowerCase() as TaskPriority,
+    duration: (row.estimatedDuration || 30) + " min",
+    status: row.status.toLowerCase().replace("_", "-") as TaskStatus,
+    notes: row.description || "",
+    difficulty: "medium",
     isSplit: false,
-    notes: backendTask.description || undefined,
-    createdAt: backendTask.createdAt,
+    createdAt: row.createdAt,
+    plannedFor: row.plannedFor,
+    slotStart: row.slotStart,
+    slotEnd: row.slotEnd,
+    planMode: row.planMode,
   };
-};
-
-const mapFrontendToBackendTask = (frontendTask: Partial<Task>) => {
-  const result: any = {};
-  if (frontendTask.title !== undefined) result.title = frontendTask.title;
-  if (frontendTask.deadline !== undefined) result.deadline = frontendTask.deadline;
-  if (frontendTask.notes !== undefined) result.description = frontendTask.notes;
-  if (frontendTask.category !== undefined) {
-    result.category = frontendTask.category.toUpperCase();
-  } if (frontendTask.duration !== undefined) {
-    const match = frontendTask.duration.match(/\d+/);
-    if (match) result.estimatedDuration = parseInt(match[0], 10);
-  }
-
-  if (frontendTask.status !== undefined) {
-    if (frontendTask.status === 'pending') result.status = 'PENDING';
-else if (frontendTask.status === 'in-progress') result.status = 'IN_PROGRESS';
-else if (frontendTask.status === 'completed') result.status = 'COMPLETED';
-  }
-
-  if (frontendTask.priority !== undefined) {
-    if (frontendTask.priority === 'low') result.priority = 'LOW';
-    else if (frontendTask.priority === 'medium') result.priority = 'MEDIUM';
-    else if (frontendTask.priority === 'high') result.priority = 'HIGH';
-    else if (frontendTask.priority === 'critical') result.priority = 'CRITICAL';
-  }
-
-  return result;
-};
-
-const TaskContext = createContext<TaskContextType | undefined>(undefined);
-
+}
+function payload(t: Partial<Task>) {
+  return {
+    title: t.title,
+    description: t.notes,
+    category: t.category?.toUpperCase(),
+    priority: t.priority?.toUpperCase(),
+    deadline: t.deadline === "" ? null : t.deadline,
+    estimatedDuration: t.duration ? parseInt(t.duration, 10) : undefined,
+    status: t.status?.toUpperCase().replace("-", "_"),
+  };
+}
+export const TaskContext = createContext<TaskContextType | undefined>(
+  undefined,
+);
 export function TaskProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([]);
-
-  const fetchTasks = async () => {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const seq = React.useRef(0);
+  async function refresh() {
+    const current = ++seq.current;
+    setLoading(true);
+    setError(false);
     try {
-      const response = await api.get('/tasks', {
-  params: {
-    userId: localStorage.getItem('userId'),
-  },
-});
-      const data = response.data?.data || [];
-      setTasks(data.map(mapBackendToFrontendTask));
-    } catch (error) {
-      console.error('Failed to fetch tasks', error);
+      const rows = [];
+      for (let offset = 0; ; offset += 100) {
+        const batch = (await api.get("/tasks", { params: { offset } })).data
+          .data;
+        if (seq.current !== current) return;
+        rows.push(...batch);
+        if (batch.length < 100) break;
+      }
+      setTasks(rows.filter((t) => t.status !== "CANCELLED").map(fromTask));
+    } catch {
+      if (seq.current === current) setError(true);
+    } finally {
+      if (seq.current === current) setLoading(false);
     }
-  };
-
+  }
   useEffect(() => {
-    fetchTasks();
+    refresh();
+    return () => {
+      seq.current++;
+    };
   }, []);
-
-  const addTask = async (task: Omit<Task, 'id' | 'createdAt'>) => {
-    try {
-
-      const backendPayload = mapFrontendToBackendTask(task);
-
-      await api.post("/tasks", {
-  ...backendPayload,
-  userId: localStorage.getItem("userId"),
-});
-      await fetchTasks();
-    } catch (error) {
-      console.error('Failed to add task', error);
-    }
-  };
-
-  const updateTask = async (id: string, updates: Partial<Task>) => {
-    try {
-      const backendPayload = mapFrontendToBackendTask(updates);
-      await api.patch(`/tasks/${id}`, {
-  ...backendPayload,
-  userId: localStorage.getItem("userId"),
-});
-      await fetchTasks();
-    } catch (error) {
-      console.error('Failed to update task', error);
-    }
-  };
-
-  const deleteTask = async (id: string) => {
-    try {
-      await api.delete(`/tasks/${id}`, {
-  params: {
-    userId: localStorage.getItem("userId"),
-  },
-});
-      await fetchTasks();
-    } catch (error) {
-      console.error('Failed to delete task', error);
-    }
-  };
-
+  async function addTask(task: Draft) {
+    await api.post("/tasks", payload(task));
+    await refresh();
+  }
+  async function updateTask(id: string, data: Partial<Task>) {
+    await api.patch("/tasks/" + id, payload(data));
+    await refresh();
+  }
+  async function deleteTask(id: string) {
+    await api.delete("/tasks/" + id);
+    await refresh();
+  }
   return (
-    <TaskContext.Provider value={{ tasks, addTask, updateTask, deleteTask }}>
+    <TaskContext.Provider
+      value={{
+        tasks,
+        loading,
+        error,
+        refresh,
+        addTask,
+        updateTask,
+        deleteTask,
+      }}
+    >
       {children}
     </TaskContext.Provider>
   );
 }
-
 export function useTasks() {
   const context = useContext(TaskContext);
   if (context === undefined) {
-    throw new Error('useTasks must be used within a TaskProvider');
+    throw new Error("useTasks must be used within a TaskProvider");
   }
   return context;
 }

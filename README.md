@@ -21,6 +21,8 @@ Imagine you have 45 minutes before class, a two-hour portfolio submission and a 
 
 The default ranking weighs priority, deadline proximity and duration. You can opt into Gemini to reorder tasks. The scheduler still enforces your availability, and the default ranking works without an AI key.
 
+**Missed a task?** The dashboard keeps it out of future plans until you choose **Reschedule** and confirm a work date. The original deadline stays visible. Build a plan on the chosen day to find a time.
+
 ### 3. Start a mission
 
 Start the recommended task or pick another in Mission Center. Choose your work resources, start the timer and keep notes beside the countdown.

@@ -8,19 +8,22 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(uuid())
-  name      String
-  email     String   @unique
-  password  String
+  id           String    @id @default(uuid())
+  name         String
+  email        String    @unique
+  passwordHash String?
+  sessions     Session[]
+  unlocks      AchievementUnlock[]
+  resetHash    String?   @unique
+  resetUntil   DateTime?
 
-  xp        Int      @default(0)
-  streak    Int      @default(0)
+  xp         Int       @default(0)
+  streak     Int       @default(0)
   lastActive DateTime?
 
-  unlocks    AchievementUnlock[]
-  tasks      Task[]
-  missions   Mission[]
-  routine    Routine?
+  tasks    Task[]
+  missions Mission[]
+  routine  Routine?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -65,17 +68,26 @@ model Task {
   id                String       @id @default(uuid())
   userId            String
   title             String
+  completedAt       DateTime?
   goal              String?
   description       String?
   category          TaskCategory
   priority          TaskPriority @default(MEDIUM)
   deadline          DateTime?
+  plannedFor        String?
+  fixedDate         Boolean      @default(false)
+  slotStart         String?
+  slotEnd           String?
+  planMode          String?
   estimatedDuration Int?
   status            TaskStatus   @default(PENDING)
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
   missions          Mission[]
   user              User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([id, userId])
+  @@index([userId, createdAt])
 }
 
 model Mission {
@@ -95,9 +107,11 @@ model Mission {
   notes              String?
   createdAt          DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
-  task               Task              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  task               Task              @relation(fields: [taskId, userId], references: [id, userId], onDelete: Cascade)
   user               User              @relation(fields: [userId], references: [id], onDelete: Cascade)
   resources          MissionResource[]
+
+  @@index([userId, status])
 }
 
 model MissionResource {
@@ -136,4 +150,14 @@ enum MissionStatus {
   COMPLETED
   INTERRUPTED
   CANCELLED
+}
+
+model Session {
+  digest    String   @id
+  userId    String
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }

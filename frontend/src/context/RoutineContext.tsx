@@ -4,11 +4,11 @@ import React, {
   useEffect,
   useState,
   ReactNode,
-} from 'react';
+} from "react";
 import {
   getRoutine,
   saveRoutine as saveRoutineApi,
-} from '../lib/routine.service';
+} from "../lib/routine.service";
 
 export interface Commitment {
   title: string;
@@ -27,36 +27,38 @@ export interface Routine {
 }
 
 interface RoutineContextType {
+  loading: boolean;
+  error: boolean;
   routine: Routine | null;
   saveRoutine: (routine: Routine) => Promise<void>;
   fetchRoutine: () => Promise<void>;
 }
 
-const RoutineContext = createContext<RoutineContextType | undefined>(undefined);
+export const RoutineContext = createContext<RoutineContextType | undefined>(
+  undefined,
+);
 
-export function RoutineProvider({
-  children,
-}: {
-  children: ReactNode;
-}) {
+export function RoutineProvider({ children }: { children: ReactNode }) {
   const [routine, setRoutine] = useState<Routine | null>(null);
 
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
   const fetchRoutine = async () => {
+    setError(false);
+    setLoading(true);
     try {
       const data = await getRoutine();
       setRoutine(data);
-    } catch (error) {
-      console.error('Failed to fetch routine:', error);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
     }
   };
 
   const saveRoutine = async (routineData: Routine) => {
-    try {
-      const savedRoutine = await saveRoutineApi(routineData);
-      setRoutine(savedRoutine);
-    } catch (error) {
-      console.error('Failed to save routine:', error);
-    }
+    const savedRoutine = await saveRoutineApi(routineData);
+    setRoutine(savedRoutine);
   };
 
   useEffect(() => {
@@ -65,11 +67,7 @@ export function RoutineProvider({
 
   return (
     <RoutineContext.Provider
-      value={{
-        routine,
-        saveRoutine,
-        fetchRoutine,
-      }}
+      value={{ loading, error, routine, saveRoutine, fetchRoutine }}
     >
       {children}
     </RoutineContext.Provider>
@@ -80,7 +78,7 @@ export function useRoutine() {
   const context = useContext(RoutineContext);
 
   if (!context) {
-    throw new Error('useRoutine must be used within RoutineProvider');
+    throw new Error("useRoutine must be used within RoutineProvider");
   }
 
   return context;

@@ -1,538 +1,401 @@
-import { ReactNode, useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { useNavigate } from 'react-router-dom';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import {
-  Calendar,
-  Target,
-  Clock,
-  Activity,
-  Flag,
-  Sparkles,
-  CheckCircle2,
-  AlertTriangle,
-  ChevronRight
-} from 'lucide-react'; import { useTasks } from '../context/TaskContext';
-import { generatePlan } from '../lib/plan.service';
-import { useRoutine } from '../context/RoutineContext';
-import { getActiveMission } from '../lib/mission.service';
-import { calculateDecision } from '../utils/decisionEngine';
-import { calculateFocusTime } from "../utils/focusCalculator";
-import { startMission } from "../lib/mission.service";
+import {useAdvice,Risks,NextAction} from "../components/PlanAdvice";
+import RescheduleTask from "../components/RescheduleTask";
+import { Orbit } from "../components/Brand";
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowRight, Plus, Clock3, CheckCircle2 } from "lucide-react";
+import { useTasks } from "../context/TaskContext";
+import { useRoutine } from "../context/RoutineContext";
+import { dayKey, dueLabel, freeMinutes } from "../utils/workday";
+import api from "../lib/api";
 
-const DashboardCard = ({ children, className, delay = 0 }: { children: ReactNode, className?: string, delay?: number }) => (
-  <motion.div
-    initial={{ opacity: 0, y: 15 }}
-    animate={{ opacity: 1, y: 0 }}
-    transition={{ duration: 0.4, delay, ease: "easeOut" }}
-    className={className}
-  >
-    <Card className="h-full bg-white/[0.02] border-white/5 shadow-none overflow-hidden backdrop-blur-sm hover:bg-white/[0.03] transition-colors">
-      {children}
-    </Card>
-  </motion.div>
-);
-
-const NumberCounter = ({ value, duration = 1, prefix = "", suffix = "" }: { value: number, duration?: number, prefix?: string, suffix?: string }) => {
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    let startTime: number | null = null;
-    const animate = (timestamp: number) => {
-      if (!startTime) startTime = timestamp;
-      const progress = timestamp - startTime;
-      const percentage = Math.min(progress / (duration * 1000), 1);
-
-      // Easing function (easeOutQuart)
-      const easeOut = 1 - Math.pow(1 - percentage, 4);
-      setCount(Math.floor(easeOut * value));
-
-      if (percentage < 1) {
-        requestAnimationFrame(animate);
-      }
-    };
-    requestAnimationFrame(animate);
-  }, [value, duration]);
-
-  return <span>{prefix}{count}{suffix}</span>;
+type Slot = {
+  taskId: string;
+  title: string;
+  startTime: string;
+  endTime: string;
 };
-
-export default function Dashboard() {
-  const { tasks } = useTasks();
-  const { routine } = useRoutine();
-  const focusTime = calculateFocusTime(routine);
-  const [schedule, setSchedule] = useState<any[]>([]);
-  const [activeMission, setActiveMission] = useState<any>(null);
-  const [isPlanning, setIsPlanning] = useState(false);
-  const [planCompleted, setPlanCompleted] = useState(false);
-  const [planningStep, setPlanningStep] = useState(0);
-  const planningMessages = [
-    "Reading your routine",
-    "Checking deadlines",
-    "Calculating available hours",
-    "Prioritizing tasks",
-    "Optimizing schedule",
-    "Finalizing plan"
-  ];
-  const pendingTasks = tasks.filter(t => t.status !== 'completed');
-  const completedTasks = tasks.filter(t => t.status === 'completed');
-  const [decision, setDecision] = useState<any>(null);
-  const [missionTask, setMissionTask] = useState<any>(null);
+type Plan = { schedule: Slot[]; mode: string };
+const action = "action-primary";
+const panel = "rounded-2xl border border-white/10 bg-white/[.025] p-5 md:p-7";
+const label =
+  "text-xs font-semibold uppercase tracking-widest text-neutral-400";
+export default function Dashboard({ preview }: { preview?: Plan }) {
+  const { tasks, loading, error, refresh } = useTasks();
+  const {
+    routine,
+    loading: loadingRoutine,
+    error: routineError,
+    fetchRoutine,
+  } = useRoutine();
+  const [now, setNow] = useState(new Date());
+  const [active, setActive] = useState<{
+    task: { id: string; title: string };
+  }>();
+  const [problem, setProblem] = useState("");
+  const [building, setBuilding] = useState(false);
+  const [ai, setAI] = useState(false);
+  const today = dayKey(now, routine?.timezone);
+  const [emptyDay, setEmptyDay] = useState("");
+  const [notice, setNotice] = useState("");
+  const clock = now
+    .toLocaleTimeString("en-GB", {
+      timeZone: routine?.timezone,
+      hourCycle: "h23",
+    })
+    .slice(0, 5);
+  const {advice,failed}=useAdvice(!preview&&!!routine&&!loading,clock);
+  const open = tasks.filter(
+    (t) => t.status !== "completed" && t.id !== active?.task.id,
+  );
+  const missed = open.filter((t) =>
+    t.plannedFor
+      ? t.plannedFor < today ||
+        (t.plannedFor === today && t.slotEnd && t.slotEnd <= clock)
+      : t.deadline && t.deadline.slice(0, 10) < today,
+  );
+  const later = open.filter((t) => t.plannedFor > today).sort((a,b)=>(a.plannedFor+(a.slotStart||"")).localeCompare(b.plannedFor+(b.slotStart||"")));
+  const excluded = new Set([...missed, ...later]);
+  const eligible = open.filter((t) => !excluded.has(t));
+  const scheduled = eligible
+    .filter((t) => t.slotStart && t.slotEnd)
+    .sort((a, b) => a.slotStart.localeCompare(b.slotStart));
+  const plan =
+    preview ||
+    (scheduled.length || emptyDay === today
+      ? {
+          mode: scheduled[0]?.planMode,
+          schedule: scheduled.map((t) => ({
+            taskId: t.id,
+            title: t.title,
+            startTime: t.slotStart,
+            endTime: t.slotEnd,
+          })),
+        }
+      : null);
+  const waiting = !preview && open.length > 0 && !eligible.length;
+  const deadlines = open
+    .filter((t) => t.deadline)
+    .sort((a, b) => a.deadline.localeCompare(b.deadline));
+  const next = plan?.schedule[0];
   useEffect(() => {
-    const loadMission = async () => {
-      try {
-        const mission = await getActiveMission();
-        setActiveMission(mission);
-      } catch (err) {
-      }
+    if (preview) return;
+    let cancelled = false;
+    api
+      .get("/missions/active")
+      .then((r) => {
+        if (!cancelled) setActive(r.data.data);
+      })
+      .catch(() => {
+        if (!cancelled)
+          setProblem(
+            "Could not check your current mission. Open Mission Center to retry.",
+          );
+      });
+    const tick = () => setNow(new Date());
+    window.addEventListener("focus", tick);
+    const timer = setInterval(tick, 15000);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", tick);
+      clearInterval(timer);
     };
-
-    loadMission();
-  }, []);
-  useEffect(() => {
-    if (!isPlanning) {
-      setPlanningStep(0);
-      return;
-    }
-
-    let current = 0;
-
-    const interval = setInterval(() => {
-      current++;
-
-      setPlanningStep(current);
-
-      if (current >= planningMessages.length) {
-        clearInterval(interval);
-      }
-    }, 500);
-
-    return () => clearInterval(interval);
-  }, [isPlanning]);
-
-  const priorityTasks = tasks
-    .filter(t => t.status !== 'completed' && (t.priority === 'critical' || t.priority === 'high'))
-    .sort((a, b) => new Date(a.deadline).getTime() - new Date(b.deadline).getTime())
-    .slice(0, 3);
-
-
-  const upcomingDeadlines = tasks
-    .filter(t => t.status !== 'completed' && new Date(t.deadline) >= new Date())
-    .sort((a, b) => new Date(a.deadline).getTime() - new Date(b.deadline).getTime())
-    .slice(0, 3);
-
-  const formatDue = (dateString: string) => {
-    const d = new Date(dateString);
-    const today = new Date();
-    const diff = d.getTime() - today.getTime();
-    const days = Math.ceil(diff / (1000 * 3600 * 24));
-
-    if (days === 0) return 'Today';
-    if (days === 1) return 'Tomorrow';
-    if (days < 0) return 'Overdue';
-    return `In ${days} days`;
-  };
-
-  const handleBuildPlan = async () => {
-
-    if (!routine) {
-      return;
-    }
-
-
-    setIsPlanning(true);
-
+  }, [preview]);
+  async function build() {
+    setBuilding(true);
+    setProblem("");
     try {
-
-      const plan = await generatePlan(tasks, routine);
-      setSchedule(plan.schedule);
-      setDecision(plan.decision);
-
-      if (plan.missionTask) {
-        setMissionTask(plan.missionTask);
-      }
-      setPlanCompleted(true);
-
-    } catch{
-    } finally {
-      setIsPlanning(false);
-    }
-  };
-
-  const navigate = useNavigate();
-
-  const handleStartMission = async () => {
-    if (!missionTask) return;
-
-    try {
-      await startMission(missionTask.id);
-      navigate("/mission");
+      const { data } = await api.post("/plan", { ai }, { timeout: 20000 });
+      const result = data.data;
+      if (
+        !Array.isArray(result?.schedule) ||
+        result.schedule.some(
+          (s: Slot) =>
+            !s?.startTime || !s.endTime || !open.some((t) => t.id === s.taskId),
+        )
+      )
+        throw Error();
+      setEmptyDay(result.schedule.length ? "" : today);
+      setNotice("");
+      await refresh();
     } catch {
-}
-  };
-
-
-
-  return (
-    <div className="space-y-6 pb-20">
-      {/* Hero Section */}
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: "easeOut" }}
-        className="w-full relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-white/[0.05] to-transparent p-8 md:p-10 shadow-2xl backdrop-blur-md"
+      setProblem(
+        "We couldn’t build your plan. Check your connection and try again in a minute.",
+      );
+    } finally {
+      setBuilding(false);
+    }
+  }
+  if (error || routineError)
+    return (
+      <button
+        className="action-secondary"
+        onClick={() => {
+          refresh();
+          fetchRoutine();
+        }}
       >
-        <div className="absolute top-0 right-0 p-32 opacity-20 pointer-events-none mix-blend-screen">
-          <div className="w-64 h-64 bg-primary/30 rounded-full blur-[100px]" />
+        Couldn’t load your day. Retry
+      </button>
+    );
+  if (loading || loadingRoutine) return <p role="status">Loading your day…</p>;
+  const mins = routine ? freeMinutes(routine, now) : 0;
+  return (
+    <div className="today space-y-6 pb-10">
+      <header className="flex flex-wrap gap-4 items-center justify-between">
+        <div>
+          <p className={label}>
+            {now.toLocaleDateString(undefined, {
+              timeZone: routine?.timezone,
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+            })}
+          </p>
+          <h1 className="text-3xl font-semibold mt-2">
+            Today<span className="accent">.</span>
+          </h1>
         </div>
-
-        <div className="relative z-10 flex flex-col md:flex-row gap-8 justify-between">
-          <div className="flex-1 space-y-6">
-            <div>
-              <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-white mb-2">
-                Good Evening, {localStorage.getItem("userName") || "Commander"}
-              </h1>
-              <p className="text-lg text-white/60 font-light">
-                {planCompleted ? "Here is the best plan for today." : "Welcome back! Let's build the best plan for today."}
-              </p>
-            </div>
-
-            {isPlanning ? (
-              <div className="py-6 space-y-4">
-                <div className="flex items-center gap-3 text-lg font-medium text-white/90">
-                  <motion.div animate={{ rotate: 360 }} transition={{ duration: 2, repeat: Infinity, ease: "linear" }}>
-                    <Sparkles className="w-5 h-5 text-primary" />
-                  </motion.div>
-                  Building Today's Plan...
-                </div>
-                <div className="space-y-2.5 ml-8 text-sm text-white/70">
-                  {planningMessages.map((msg, idx) => (
-                    <motion.div
-                      key={idx}
-                      initial={{ opacity: 0, x: -10 }}
-                      animate={{ opacity: planningStep > idx ? 1 : 0, x: planningStep > idx ? 0 : -10 }}
-                      className="flex items-center gap-2"
-                    >
-                      <CheckCircle2 className="w-4 h-4 text-primary" /> {msg}
-                    </motion.div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 py-2">
-                <div>
-                  <p className="text-sm font-medium text-white/50 uppercase tracking-wider mb-2">Today's Success Probability</p>
-                  <p className="text-2xl font-semibold tracking-tight text-white">
-                    {planCompleted && decision ? `${decision.successNow}%` : "--"}
-                  </p>
-
-                  {planCompleted && decision && (
-                    <div className="mt-3 space-y-1 text-sm text-white/70">
-                      <div>⚡ Start Now: {decision.successNow}%</div>
-                      <div>🏫 After College: {decision.afterCollege}%</div>
-                      <div>🌙 Tonight: {decision.tonight}%</div>
-                      <div>📅 Tomorrow: {decision.tomorrow}%</div>
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-white/50 uppercase tracking-wider mb-2">Available Focus Time</p>
-                  <p className="text-2xl font-semibold tracking-tight text-white">
-                    {planCompleted ? focusTime : "--"}
-                  </p>
-                </div>
-                <div className="sm:col-span-2">
-                  <p className="text-sm font-medium text-white/50 uppercase tracking-wider mb-2">Today's Mission</p>
-                  {planCompleted ? (
-                    <div className="space-y-3">
-                      <p className="text-xl font-medium text-white">
-                        {missionTask ? missionTask.title : "No recommended mission"}
-                      </p>
-                      <div className="space-y-2 mt-3">
-                        {decision?.reasoning.map((r: string, i: number) => (
-                          <div key={i} className="flex items-center gap-2 text-sm text-white/70">
-                            <CheckCircle2 className="w-4 h-4 text-primary" />
-                            {r}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-lg text-white/40 italic">Waiting for today's AI plan.</p>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {!isPlanning && (
-              <div className="pt-4">
-                <button
-                  onClick={() => {
-                    if (planCompleted) {
-                      handleStartMission();
-                    } else {
-                      handleBuildPlan();
-                    }
-                  }}
-                  className="group relative inline-flex items-center justify-center h-14 px-8 rounded-full bg-white text-black font-medium text-lg hover:bg-white/90 transition-all hover:scale-[1.02] active:scale-[0.98] shadow-[0_0_40px_rgba(255,255,255,0.15)]"
-                >
-                  {planCompleted ? (
-                    <>
-                      Start Mission
-                      <ChevronRight className="ml-2 w-5 h-5" />
-                    </>
-                  ) : (
-                    <>Build Today's Plan</>
-                  )}
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Top row: High-level metrics */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <DashboardCard delay={0}>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Today's Success Probability</CardTitle>
-            <Target className="w-4 h-4 text-green-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold tracking-tight">
-              {decision ? (
-                <NumberCounter value={decision.successNow} suffix="%" />
+        <Link
+          to="/tasks"
+          state={{ create: true }}
+          className="flex items-center gap-2 text-sm rounded-xl border border-white/15 px-4 py-2"
+        >
+          <Plus size={16} />
+          New task
+        </Link>
+      </header>
+      {!preview&&!active&&<NextAction now={now}/>}
+      <section
+        className={
+          panel +
+          " bg-gradient-to-br from-indigo-500/15 to-transparent space-y-4"
+        }
+      >
+        <Orbit />
+        <p className={label}>
+          {active ? "In progress" : next ? "Up next" : "Daily plan"}
+        </p>
+        <h2 className="text-2xl md:text-4xl font-semibold tracking-tight break-words">
+          {active?.task?.title ||
+            next?.title ||
+            (!routine
+              ? "Set your working hours"
+              : !open.length
+                ? tasks.length
+                  ? "All caught up"
+                  : "What do you want to finish?"
+                : waiting
+                  ? missed.length
+                    ? "Choose a new work date"
+                    : "Work planned for later"
+                  : plan
+                    ? "No remaining time slot fits"
+                    : "Plan your focus time")}
+        </h2>
+        <p className="text-neutral-300">
+          {active
+            ? "Continue your current focus session."
+            : next
+              ? next.startTime +
+                " – " +
+                next.endTime +
+                " · " +
+                (plan?.mode === "ai"
+                  ? "AI ranking"
+                  : plan?.mode === "fallback"
+                    ? "AI unavailable · local ranking"
+                    : "Local ranking")
+              : !routine
+                ? "Choose when you’re available so sessions fit around your commitments."
+                : !open.length
+                  ? "Add a task and estimate how long it will take."
+                  : waiting
+                    ? "No tasks are available for today’s plan."
+                    : plan
+                      ? "Adjust an estimate, edit your hours or start a task manually."
+                      : open.length +
+                        " open · " +
+                        Math.floor(mins / 60) +
+                        "h " +
+                        (mins % 60) +
+                        "m available today"}
+        </p>
+        {active ? (
+          <Link className={action} to="/mission">
+            Resume mission <ArrowRight size={16} />
+          </Link>
+        ) : !routine ? (
+          <Link className={action} to="/onboarding">
+            Set up routine
+          </Link>
+        ) : !open.length ? (
+          <Link className={action} to="/tasks" state={{ create: true }}>
+            {tasks.length ? "Add a task" : "Add your first task"}
+          </Link>
+        ) : waiting ? null : (
+          <>
+            <div className="flex items-center flex-wrap gap-4">
+              {next ? (
+                <Link className={action} to={"/mission?task=" + next.taskId}>
+                  Start Mission <ArrowRight size={16} />
+                </Link>
               ) : (
-                "--"
+                plan && (
+                  <Link className={action} to="/mission">
+                    Choose a task
+                  </Link>
+                )
               )}
+              <button
+                disabled={building}
+                className={plan ? "action-secondary" : action}
+                onClick={build}
+              >
+                {building
+                  ? "Scheduling…"
+                  : plan
+                    ? "Rebuild plan"
+                    : "Build Today's Plan"}
+              </button>
             </div>
-            <div className="relative h-1 mt-3 bg-white/5 rounded-full overflow-hidden">
-              <motion.div
-                className="absolute top-0 left-0 h-full bg-white"
-                initial={{ width: 0 }}
-                animate={{
-                  width: decision ? `${decision.successNow}%` : "0%"
-                }}
-                transition={{ duration: 1, ease: "easeOut" }}
+            <label className="flex items-start gap-2 text-xs text-neutral-400">
+              <input
+                type="checkbox"
+                checked={ai}
+                onChange={(e) => setAI(e.target.checked)}
               />
-            </div>
-            <div className="mt-3">
-              <AnimatePresence mode="wait">
-                {planCompleted && decision && (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="space-y-1 text-xs text-green-500 font-medium"
+              Use Gemini to rank tasks using priorities, durations and time to
+              deadlines
+            </label>
+          </>
+        )}
+        {problem && (
+          <p role="alert" className="text-amber-300">
+            {problem}
+          </p>
+        )}
+      </section>
+      {notice && (
+        <p role="status" className="text-primary">
+          {notice}
+        </p>
+      )}
+      {failed&&<p role="alert">Couldn’t load planning suggestions. Your saved schedule is still available.</p>}
+      {!preview&&routine&&<Risks advice={advice} today={today}/>}
+      {!preview &&
+        routine &&
+        [missed, later].map(
+          (rows, i) =>
+            rows.length > 0 && (
+              <section key={i} className={panel}>
+                <h2 className="font-semibold">
+                  {i ? "Planned for later" : "Missed tasks"} · {rows.length}
+                </h2>
+                {!i && (
+                  <p className="text-sm text-neutral-300 mt-2">
+                    Would you like to reschedule? These tasks stay out of your
+                    plan until you choose a work date.
+                  </p>
+                )}
+                {rows.map((t) => (
+                  <div
+                    key={t.id}
+                    className="mt-4 pt-4 border-t border-white/10 flex items-center flex-wrap gap-3 justify-between"
                   >
-                    <div>Now: {decision.successNow}%</div>
-                    <div>After College: {decision.afterCollege}%</div>
-                    <div>Tonight: {decision.tonight}%</div>
-                    <div>Tomorrow: {decision.tomorrow}%</div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </CardContent>
-        </DashboardCard>
-
-        <DashboardCard delay={0.1}>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Productivity Streak</CardTitle>
-            <img
-              src="/logo.png"
-              alt="Deadline Zero"
-              className="w-4 h-4 object-contain"
-            />          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold tracking-tight">
-              <NumberCounter value={12} suffix=" Days" />
-            </div>
-            <div className="flex gap-1 mt-4">
-              {[1, 1, 1, 1, 1, 1, 0].map((active, i) => (
-                <div key={i} className={`flex-1 h-1.5 rounded-full ${active ? 'bg-amber-500' : 'bg-white/10'}`} />
-              ))}
-            </div>
-            <p className="text-xs text-muted-foreground mt-3">You are on fire. Keep it up.</p>
-          </CardContent>
-        </DashboardCard>
-
-        <DashboardCard delay={0.2}>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">Weekly Progress</CardTitle>
-            <Activity className="w-4 h-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-3xl font-bold tracking-tight">
-              <NumberCounter value={completedTasks.length} />/{tasks.length}
-            </div>
-            <div className="relative h-1 mt-3 bg-white/5 rounded-full overflow-hidden">
-              <motion.div
-                className="absolute top-0 left-0 h-full bg-white"
-                initial={{ width: 0 }}
-                animate={{ width: `${tasks.length === 0 ? 0 : (completedTasks.length / tasks.length) * 100}%` }}
-                transition={{ duration: 1, ease: "easeOut" }}
-              />
-            </div>
-            <p className="text-xs text-muted-foreground mt-3">Tasks completed this week</p>
-          </CardContent>
-        </DashboardCard>
-      </div>
-
-      {/* Main content grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-2">
-
-        {/* Left Column (2/3 width) */}
-        <div className="lg:col-span-2 space-y-6">
-          <DashboardCard delay={0.3}>
-            <CardHeader>
-              <CardTitle className="text-base font-medium flex items-center gap-2">
-                <Flag className="w-4 h-4 text-red-400" /> Priority Tasks
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {priorityTasks.length > 0 ? priorityTasks.map((task, i) => (
-                  <div key={i} className="flex items-center justify-between p-3 rounded-xl border border-white/5 bg-white/[0.01] hover:bg-white/[0.04] transition-colors group cursor-pointer relative overflow-hidden">
-                    {planCompleted && missionTask?.id === task.id && (
-                      <div className="absolute top-0 left-0 w-1 h-full bg-primary" />
-                    )}
-                    <div className="flex items-center gap-3">
-                      <div className={`w-3 h-3 rounded-full border-2 ${task.priority === 'critical' ? 'border-red-500' :
-                        task.priority === 'high' ? 'border-amber-500' : 'border-blue-500'
-                        }`} />
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <p className="text-sm font-medium group-hover:text-primary transition-colors">{task.title}</p>
-                          {planCompleted && missionTask?.id === task.id && (
-                            <Badge variant="secondary" className="h-5 px-1.5 text-[10px] bg-primary/10 text-primary border-none">
-                              <Sparkles className="w-2.5 h-2.5 mr-1" /> Mission
-                            </Badge>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-0.5">{task.category}</p>
-                      </div>
+                    <div className="min-w-0">
+                      <h3 className="font-medium break-words">{t.title}</h3>
+                      <p className="text-sm text-neutral-400">
+                        {t.plannedFor
+                          ? (i ? "Work date · " : "Missed · ") +
+                            t.plannedFor +
+                            (t.slotEnd ? i?" · "+t.slotStart+" – "+t.slotEnd:" at " + t.slotEnd : "")
+                          : dueLabel(t.deadline, today)}
+                      </p>
                     </div>
-                    <div className="text-xs font-medium text-muted-foreground bg-white/5 px-2 py-1 rounded-md">
-                      {task.duration}
-                    </div>
+                    <RescheduleTask
+                      suggestion={advice?.recovery.find(s=>s.taskId===t.id)} task={t}
+                      today={today}
+                      disabled={building}
+                      onSaved={(date) => {
+                        setEmptyDay("");
+                        setNotice(
+                          date === today
+                            ? "Work date saved. Check today’s schedule for availability."
+                            : "Work date saved for " + date + ".",
+                        );
+                      }}
+                    />
                   </div>
-                )) : (
-                  <div className="text-sm text-white/40 italic py-2">No priority tasks right now.</div>
-                )}
-              </div>
-            </CardContent>
-          </DashboardCard>
-
-          <DashboardCard delay={0.4}>
-            <CardHeader>
-              <CardTitle className="text-base font-medium flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-blue-400" /> Today's Schedule
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="relative border-l border-white/10 ml-2 space-y-6 pb-2">
-                <AnimatePresence mode="wait">
-                  {!planCompleted ? (
-                    <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-sm text-white/40 italic py-2 pl-4">
-                      Run the AI planner to get your optimized daily schedule.
-                    </motion.div>
-                  ) : (
-                    <motion.div key="schedule" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-6">
-                      {schedule.map((event, i) => (
-                        <div key={i} className="relative pl-6">
-                          <div className={`absolute -left-[5px] top-1.5 w-2.5 h-2.5 rounded-full border-2 border-background ${event.type === 'focus' ? 'bg-primary' :
-                            event.type === 'meeting' ? 'bg-blue-500' : 'bg-muted-foreground'
-                            }`} />
-                          <div className="text-xs font-medium text-muted-foreground mb-0.5">{event.startTime}</div>
-                          <div className="text-sm font-medium text-white/90">{event.title}</div>
-                        </div>
-                      ))}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </CardContent>
-          </DashboardCard>
-        </div>
-
-        {/* Right Column (1/3 width) */}
-        <div className="space-y-6">
-          <DashboardCard delay={0.5}>
-            <CardHeader>
-              <CardTitle className="text-base font-medium flex items-center gap-2">
-                <img
-                  src="/logo.png"
-                  alt="Deadline Zero"
-                  className="w-4 h-4 object-contain"
-                /> Why this mission?
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <AnimatePresence mode="wait">
-                {!planCompleted ? (
-                  <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="text-sm text-white/40 italic py-2">
-                    Click "Build Today's Plan" to get personalized AI coaching and scheduling recommendations.
-                  </motion.div>
-                ) : (
-                  <motion.div key="rec" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="p-4 rounded-xl border border-purple-500/10 bg-purple-500/[0.02] space-y-3">
-                    <div className="space-y-2">
-                      {decision?.reasoning.map((r: string, i: number) => (
-                        <div key={i} className="flex gap-2 text-sm">
-                          <CheckCircle2 className="w-4 h-4 text-primary mt-0.5" />
-                          {r}
-                        </div>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </CardContent>
-          </DashboardCard>
-
-          <DashboardCard delay={0.6}>
-            <CardHeader>
-              <CardTitle className="text-base font-medium flex items-center gap-2">
-                <Clock className="w-4 h-4 text-amber-500" /> Upcoming Deadlines
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {upcomingDeadlines.length > 0 ? upcomingDeadlines.map((deadline, i) => {
-                  const isHighRisk =
-                    planCompleted &&
-                    missionTask?.id === deadline.id; // Just mock first as high risk if planned
-                  return (
-                    <div key={i} className={`flex flex-col gap-1.5 p-3 rounded-xl border transition-colors ${isHighRisk ? 'border-amber-500/30 bg-amber-500/5' : 'border-white/5 bg-white/[0.01]'
-                      }`}>
-                      <div className="flex justify-between items-start">
-                        <span className="text-sm font-medium line-clamp-1 mr-2 flex items-center gap-1.5">
-                          {isHighRisk && <AlertTriangle className="w-3.5 h-3.5 text-amber-500" />}
-                          {deadline.title}
-                        </span>
-                        {deadline.priority === 'critical' && (
-                          <span className="flex h-2 w-2 rounded-full bg-red-500 mt-1 flex-shrink-0" />
-                        )}
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-muted-foreground font-medium">{formatDue(deadline.deadline)}</span>
-                        {isHighRisk && (
-                          <span className="text-[10px] uppercase tracking-wider font-bold text-amber-500">Risk: High</span>
-                        )}
-                      </div>
-                    </div>
-                  );
-                }) : (
-                  <div className="text-sm text-white/40 italic py-2">No upcoming deadlines.</div>
-                )}
-              </div>
-            </CardContent>
-          </DashboardCard>
-        </div>
-
+                ))}
+              </section>
+            ),
+        )}
+      <div className="grid lg:grid-cols-2 gap-5">
+        <section className={panel}>
+          <h2 className="flex gap-2 font-semibold mb-4">
+            <Clock3 size={20} />
+            Today’s schedule
+          </h2>
+          {plan?.schedule.length ? (
+            plan.schedule.map((s) => (
+              <Link
+                key={s.taskId}
+                className="block border-t border-white/10 py-4 break-words hover:underline"
+                to={"/mission?task=" + s.taskId}
+              >
+                <span className="text-indigo-300 tabular-nums text-sm mr-4">
+                  {s.startTime} – {s.endTime}
+                </span>
+                {s.title}
+              </Link>
+            ))
+          ) : (
+            <p className="text-neutral-400 text-sm">
+              {waiting
+                ? "No sessions scheduled."
+                : plan
+                  ? "No sessions scheduled."
+                  : "Build a plan to schedule your open tasks."}
+            </p>
+          )}
+          {routine && (
+            <Link className="action-secondary mt-5" to="/settings">
+              Edit availability
+            </Link>
+          )}
+        </section>
+        <section className={panel}>
+          <h2 className="font-semibold mb-4 flex items-center gap-2">
+            <CheckCircle2 size={20} />
+            Deadlines
+          </h2>
+          {!deadlines.length && (
+            <p className="text-neutral-400 text-sm">No open deadlines</p>
+          )}
+          {deadlines.slice(0, 5).map((t) => (
+            <Link
+              key={t.id}
+              to={"/mission?task=" + t.id}
+              className="flex justify-between gap-3 border-t border-white/10 py-4 text-sm"
+            >
+              <span className="truncate">{t.title}</span>
+              <span
+                className={
+                  t.deadline.slice(0, 10) <= today
+                    ? "text-amber-300 shrink-0"
+                    : "text-neutral-400 shrink-0"
+                }
+              >
+                {dueLabel(t.deadline, today)}
+              </span>
+            </Link>
+          ))}
+          <Link className="action-secondary mt-5" to="/tasks">
+            Manage tasks
+          </Link>
+        </section>
       </div>
     </div>
   );
 }
-

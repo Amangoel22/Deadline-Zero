@@ -25,7 +25,6 @@ export function calculateDecision(task, routine) {
       reasoning.push("Low priority.");
   }
 
-
   if (task.deadline) {
     const hoursLeft =
       (new Date(task.deadline).getTime() - Date.now()) / (1000 * 60 * 60);
@@ -44,7 +43,6 @@ export function calculateDecision(task, routine) {
       reasoning.push("Upcoming deadline.");
     }
   }
-
 
   const duration = Number(task.estimatedDuration || 60);
 
@@ -71,20 +69,11 @@ export function calculateDecision(task, routine) {
 
     successNow: score,
 
-    afterCollege: Math.max(
-      5,
-      score - (duration > 90 ? 15 : 10)
-    ),
+    afterCollege: Math.max(5, score - (duration > 90 ? 15 : 10)),
 
-    tonight: Math.max(
-      5,
-      score - 25
-    ),
+    tonight: Math.max(5, score - 25),
 
-    tomorrow: Math.max(
-      5,
-      score - 45
-    ),
+    tomorrow: Math.max(5, score - 45),
 
     reasoning,
   };

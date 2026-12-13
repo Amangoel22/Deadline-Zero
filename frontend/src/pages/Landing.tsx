@@ -1,116 +1,241 @@
-import { motion } from 'motion/react';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { Button } from '../components/ui/button';
-import InteractiveDashboard from '../components/landing/InteractiveDashboard';
-import { cn } from '../lib/utils';
+import { useState, useEffect } from "react";
+import { Link } from "react-router-dom";
+import {
+  ArrowUpRight,
+  ArrowRight,
+  LayoutDashboard,
+  ListChecks,
+  ChartNoAxesColumn,
+  Pause,
+  Play,
+} from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { Mark } from "../components/Brand";
+import Dashboard from "./Dashboard";
+import Tasks from "./Tasks";
+import Analytics from "./Analytics";
+import { TaskContext, type Task } from "../context/TaskContext";
+import { RoutineContext } from "../context/RoutineContext";
+import { dayKey } from "../utils/workday";
 
-const SECTIONS = [
-  { id: 1, title: "Never Miss\nWhat Matters.", desc: "Your AI predicts missed deadlines, creates an optimized plan, keeps you focused, and learns how you work." },
-  { id: 2, title: "Predict Before\nYou Miss.", desc: "AI analyzes your calendar, routine, deadlines, and available time to calculate completion probability." },
-  { id: 3, title: "Every Day Starts\nWith A Plan.", desc: "Intelligent scheduling automatically organizes your tasks based on priority and energy levels." },
-  { id: 4, title: "Mission Mode.", desc: "A distraction-free environment for your most critical work. Blocks out the noise so you can execute." },
-  { id: 5, title: "Distraction\nInterception.", desc: "Deadline Zero detects when you're drifting off task and gently guides you back to your mission." },
-  { id: 6, title: "You're Running\nOut Of Time.", desc: "When deadlines are at risk, Rescue Mode automatically reorganizes your week to save your critical tasks." },
-  { id: 7, title: "Mission\nComplete.", desc: "Build momentum. Every completed mission adds to your streak and improves your AI's understanding of your work." },
-  { id: 8, title: "Tomorrow\nIs Smarter.", desc: "Deep analytics on your focus, reliability, and distractions. Understand how you work best." },
+const views = [
+  {
+    icon: LayoutDashboard,
+    name: "Daily plan",
+    text: "Fit the important work around your calendar.",
+  },
+  {
+    icon: ListChecks,
+    name: "Tasks",
+    text: "See what’s due and choose what comes next.",
+  },
+  {
+    icon: ChartNoAxesColumn,
+    name: "Analytics",
+    text: "Track focus time and completed missions.",
+  },
 ];
-
-export default function Landing() {
-  const [activeSection, setActiveSection] = useState(1);
-
+const noop = async () => {};
+function Preview({ index }: { index: number }) {
+  const tasks: Task[] = [
+    "Design review",
+    "Write project brief",
+    "Research interviews",
+    "Team check-in",
+    "Portfolio update",
+  ].map((title, i) => ({
+    title,
+    id: String(i),
+    deadline: dayKey(new Date(Date.now() + i * 86400000)),
+    duration: [45, 30, 60, 15, 30][i] + " min",
+    priority: i < 2 ? "high" : "medium",
+    status: "pending",
+    isSplit: false,
+    difficulty: "medium",
+    category: i === 4 ? "Personal" : "Work",
+    createdAt: "",
+    notes: [
+      "Polish the mobile layouts",
+      "Share with the product team",
+      "Prepare discussion guide",
+      "",
+      "",
+    ][i],
+  }));
+  const plan = {
+    mode: "local",
+    schedule: tasks.slice(0, 4).map((t, i) => ({
+      title: t.title,
+      taskId: t.id,
+      startTime: ["09:30", "10:30", "13:00", "15:00"][i],
+      endTime: ["10:15", "11:00", "14:00", "15:15"][i],
+    })),
+  };
+  const sample = {
+    totalTasks: 32,
+    completedTasks: 24,
+    completionRate: 75,
+    streak: 6,
+    totalFocusHours: 18.5,
+    todayCompleted: 4,
+    completedToday: [
+      "Review notes",
+      "Finish report",
+      "Send slides",
+      "Plan tomorrow",
+    ].map((title) => ({ id: title, title })),
+    todayGoal: 5,
+    level: 4,
+    xp: 680,
+    nextLevelXP: 900,
+    missionSuccessRate: 86,
+    categoryBreakdown: { Work: 16, Personal: 12, Health: 4 },
+    priorityBreakdown: { HIGH: 14, MEDIUM: 12, LOW: 6 },
+    last30Days: Array.from({ length: 30 }, (_, i) => ({
+      date: dayKey(new Date(Date.now() - (29 - i) * 86400000)),
+      count: (i * 7) % 5,
+    })),
+  };
   return (
-    <div className="bg-[#050505] text-white min-h-screen font-sans selection:bg-white/20">
-      <nav className="fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-6 py-4 md:px-12 mix-blend-difference pointer-events-none">
-        <Link to="/" className="flex items-center gap-3 pointer-events-auto">
-          <img
-            src="/logo.png"
-            alt="Deadline Zero"
-            className="h-10 w-10 object-contain"
-          />
-
-          <span className="text-xl font-semibold tracking-tight">
-            Deadline Zero
-          </span>
+    <RoutineContext.Provider
+      value={{
+        routine: {
+          wakeTime: "07:00",
+          sleepTime: "23:00",
+          commitments: [],
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+        loading: false,
+        error: false,
+        fetchRoutine: noop,
+        saveRoutine: noop,
+      }}
+    >
+      <TaskContext.Provider
+        value={{
+          tasks,
+          loading: false,
+          error: false,
+          refresh: noop,
+          addTask: noop,
+          deleteTask: noop,
+          updateTask: noop,
+        }}
+      >
+        {index === 0 ? (
+          <Dashboard preview={plan} />
+        ) : index === 1 ? (
+          <Tasks />
+        ) : (
+          <Analytics sample={sample} />
+        )}
+      </TaskContext.Provider>
+    </RoutineContext.Provider>
+  );
+}
+export default function Landing() {
+  const [index, setIndex] = useState(0);
+  const reduce = useReducedMotion();
+  const [paused, setPaused] = useState(Boolean(reduce));
+  useEffect(() => {
+    if (paused) return;
+    const timer = setInterval(
+      () => setIndex((i) => (i + 1) % views.length),
+      7200,
+    );
+    return () => clearInterval(timer);
+  }, [paused]);
+  return (
+    <div className="landing">
+      <nav>
+        <Link className="wordmark" to="/">
+          <Mark />
+          Deadline Zero
         </Link>
-        <div className="flex items-center gap-4 pointer-events-auto">
-          <Link to="/login" className="text-sm font-medium hover:opacity-70 transition-opacity">Log in</Link>
-          <Button asChild className="rounded-full h-9 px-4 text-xs font-medium bg-white text-black hover:bg-white/90">
-            <Link to="/signup">Get Started</Link>
-          </Button>
-        </div>
+        <Link to="/login">Log in</Link>
+        <Link className="nav-join" to="/signup">
+          Get started <ArrowUpRight size={16} />
+        </Link>
       </nav>
-
-      <div className="max-w-[1400px] mx-auto px-6 md:px-12 flex flex-col md:flex-row relative">
-
-        {/* Text Content (Left) */}
-        <div className="w-full md:w-5/12 pt-[25vh] pb-[25vh] relative z-10">
-          {SECTIONS.map((section) => (
-            <motion.div
-              key={section.id}
-              onViewportEnter={() => setActiveSection(section.id)}
-              viewport={{ margin: "-40% 0px -40% 0px" }}
-              className="min-h-[75vh] flex flex-col justify-center"
-            >
-              <div className={cn(
-                "transition-all duration-700 max-w-md",
-                activeSection === section.id ? "opacity-100 translate-y-0" : "opacity-20 translate-y-4"
-              )}>
-                <h2 className={cn(
-                  "font-semibold tracking-tighter mb-6 text-balance leading-[1.05]",
-                  section.id === 1 ? "text-5xl md:text-7xl" : "text-4xl md:text-5xl"
-                )}>
-                  {section.title.split('\n').map((line, i) => <span key={i} className="block">{line}</span>)}
-                </h2>
-                <p className="text-lg text-white/60 font-light leading-relaxed mb-8">
-                  {section.desc}
-                </p>
-                {section.id === 1 && (
-                  <div className="flex items-center gap-4 pointer-events-auto">
-                    <Button asChild size="lg" className="rounded-full h-12 px-8 text-base bg-white text-black hover:bg-white/90">
-                      <Link to="/signup">Start Your Mission</Link>
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          ))}
-
-          {/* Final CTA */}
-          <motion.div
-            onViewportEnter={() => setActiveSection(9)}
-            viewport={{ margin: "-40% 0px -40% 0px" }}
-            className="h-[75vh] flex flex-col justify-center pointer-events-auto"
-          >
-            <div className={cn(
-              "transition-all duration-700",
-              activeSection === 9 ? "opacity-100 translate-y-0" : "opacity-20 translate-y-4"
-            )}>
-              <h2 className="text-5xl md:text-6xl font-semibold tracking-tighter mb-6 leading-[1.05]">
-                Ready to Stop<br />Missing Deadlines?
-              </h2>
-              <Button asChild size="lg" className="rounded-full h-14 px-10 text-lg bg-white text-black hover:bg-white/90 hover:scale-105 transition-transform">
-                <Link to="/signup">Start Your Mission</Link>
-              </Button>
+      <main>
+        <div className="pitch">
+          <div className="kicker">
+            <span /> PERSONAL WORKSPACE
+          </div>
+          <h1>
+            Your day,
+            <br />
+            <em>in focus.</em>
+          </h1>
+          <p>
+            Turn deadlines into a daily plan. Pick one task, start a focus
+            session, and see how far you’ve come.
+          </p>
+          <Link className="join" to="/signup">
+            Plan my day <ArrowRight size={19} />
+          </Link>
+          <div className="tour">
+            {views.map(({ icon: Icon, name, text }, i) => (
+              <button
+                type="button"
+                key={name}
+                aria-pressed={index === i}
+                onClick={() => {
+                  setIndex(i);
+                  setPaused(true);
+                }}
+              >
+                <Icon size={20} />
+                <span>
+                  <b>{name}</b>
+                  <small>{text}</small>
+                </span>
+                <ArrowRight size={16} />
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="stage">
+          <div className="display">
+            <div className="chrome">
+              <span className="lights">● ● ●</span>
+              <span>
+                Deadline Zero <span className="slash">/</span>{" "}
+                {views[index].name}
+              </span>
+              <button
+                aria-label={paused ? "Play preview" : "Pause preview"}
+                onClick={() => setPaused(!paused)}
+              >
+                {paused ? <Play size={15} /> : <Pause size={15} />}
+              </button>
             </div>
-          </motion.div>
+            <div className="viewport" inert aria-hidden="true">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={index}
+                  className="screen"
+                  initial={{ opacity: 0, y: reduce ? 0 : 18 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: reduce ? 0 : -12 }}
+                  transition={{ duration: 0.32 }}
+                >
+                  <Preview index={index} />
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+          <div className="caption">
+            <span>0{index + 1} / 03</span>
+            <div>
+              {views.map((v, i) => (
+                <i key={v.name} className={i === index ? "on" : ""} />
+              ))}
+            </div>
+            Product preview · Sample data
+          </div>
         </div>
-
-        {/* Sticky Dashboard (Right) */}
-        <div className="hidden md:flex w-7/12 sticky top-0 h-screen items-center justify-end pl-8 lg:pl-16 py-12 [perspective:1000px]">
-          <motion.div
-            animate={{
-              scale: activeSection === 9 ? 0.9 : 1,
-              opacity: activeSection === 9 ? 0.5 : 1,
-              rotateY: activeSection === 9 ? 10 : 0
-            }}
-            transition={{ type: "spring", stiffness: 50, damping: 20 }}
-            className="w-full h-full max-h-[700px] max-w-[850px] bg-[#0a0a0a] rounded-2xl overflow-hidden border border-white/10 shadow-[0_30px_60px_-15px_rgba(0,0,0,0.8)]"
-          >
-            <InteractiveDashboard section={activeSection > 8 ? 8 : activeSection} />
-          </motion.div>
-        </div>
-      </div>
+      </main>
     </div>
   );
 }

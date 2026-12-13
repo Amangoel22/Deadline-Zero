@@ -1,31 +1,32 @@
-import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+import { lazy, Suspense } from "react";
+import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 
-import Landing from './pages/Landing';
-import Login from './pages/Login';
-import Signup from './pages/Signup';
-import Onboarding from './pages/Onboarding';
-import Dashboard from './pages/Dashboard';
-import Tasks from './pages/Tasks';
-import Calendar from './pages/Calendar';
-import Mission from './pages/Mission';
-import Analytics from './pages/Analytics';
-import Profile from './pages/Profile';
-import Settings from './pages/Settings';
+import Landing from "./pages/Landing";
+const Login = lazy(() => import("./pages/Login"));
+const Signup = lazy(() => import("./pages/Signup"));
+const Onboarding = lazy(() => import("./pages/Onboarding"));
+import Dashboard from "./pages/Dashboard";
+import Tasks from "./pages/Tasks";
+const Calendar = lazy(() => import("./pages/Calendar"));
+const Mission = lazy(() => import("./pages/Mission"));
+import Analytics from "./pages/Analytics";
+const Profile = lazy(() => import("./pages/Profile"));
+const Settings = lazy(() => import("./pages/Settings"));
 
-import DashboardLayout from './components/layout/DashboardLayout';
+import DashboardLayout from "./components/layout/DashboardLayout";
 
-import { TaskProvider } from './context/TaskContext';
-import { RoutineProvider } from './context/RoutineContext';
-
+import { Session } from "./context/Session";
+const Reset = lazy(() => import("./pages/Reset"));
 export default function App() {
   return (
-    <RoutineProvider>
-      <TaskProvider>
-        <Router>
-          <Routes>
-            <Route path="/" element={<Landing />} />
-            <Route path="/login" element={<Login />} />
-            <Route path="/signup" element={<Signup />} />
+    <Router>
+      <Suspense fallback={<p className="p-6">Loading…</p>}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/reset" element={<Reset />} />
+          <Route element={<Session />}>
             <Route path="/onboarding" element={<Onboarding />} />
 
             <Route element={<DashboardLayout />}>
@@ -37,9 +38,20 @@ export default function App() {
               <Route path="/profile" element={<Profile />} />
               <Route path="/settings" element={<Settings />} />
             </Route>
-          </Routes>
-        </Router>
-      </TaskProvider>
-    </RoutineProvider>
+          </Route>
+          <Route
+            path="*"
+            element={
+              <main className="p-12">
+                Page not found.{" "}
+                <a className="underline" href="/">
+                  Go home
+                </a>
+              </main>
+            }
+          />
+        </Routes>
+      </Suspense>
+    </Router>
   );
 }

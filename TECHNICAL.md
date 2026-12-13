@@ -69,7 +69,7 @@ The browser runs React 19, TypeScript, React Router, Tailwind CSS and Motion. Ax
 - **Routines.** Each user can have one routine with a time zone and recurring commitments. Saving replaces the commitment list in one nested database write. Weekdays use Sunday `0` through Saturday `6`.
 - **Planning.** The server considers up to 100 pending or in-progress tasks. It fits whole sessions around commitments through the end of the current day. Opt-in Gemini ranking sends temporary indexes, priorities, durations and hours until deadlines. Task names, notes and routines stay out of that request. Invalid output, missing configuration or a timeout falls back to local ordering.
 - **Missions.** One active mission is allowed per user. Completion updates the mission, task, XP and streak in a transaction. Interruption leaves the task open. Deleting a task also deletes its related mission history and resources.
-- **Progress.** Analytics counts completed tasks by completion time and sums recorded mission focus seconds. The browser caches the daily plan and in-progress focus state in session storage. The database remains authoritative for completed records.
+- **Progress.** Analytics counts completed tasks by completion time and sums recorded mission focus seconds. Planned work dates and time blocks are stored on tasks in PostgreSQL. The browser caches in-progress focus state in session storage. The database remains authoritative for completed records.
 
 ### Achievement lifecycle
 
@@ -89,6 +89,7 @@ The table uses paths relative to `/api`. The health route is `GET /` on the API 
 | `GET /tasks`, `POST /tasks` | List up to 100 tasks per page or create one. Filters include `category`, `priority`, `status` and numeric `offset`. |
 | `GET /tasks/:id`, `PATCH /tasks/:id`, `DELETE /tasks/:id` | Read, edit or permanently delete an owned task. |
 | `GET /routine`, `POST /routine` | Read or replace availability and commitments. |
+| `POST /tasks/:id/reschedule` | Set a work date with `{"date":"YYYY-MM-DD"}` in the routine time zone. The original deadline stays unchanged. |
 | `POST /plan` | Build a schedule. Send `{"ai":false}` for local ranking or `{"ai":true}` to request Gemini. |
 | `POST /missions/start` | Start an open task using its `taskId`. |
 | `GET /missions/active`, `GET /missions/history` | Current mission and the five most recent completed missions. |
@@ -111,6 +112,8 @@ Private endpoints require a valid session. Common responses include `400` for in
 | Unknown schema, mismatched history or failed migration | Stop and reconcile the discrepancy on an isolated copy before changing the target. |
 
 ### What changes
+
+[0004_task_slots](backend/prisma/migrations/0004_task_slots/migration.sql) adds work dates and slots. Earlier browser-only plans are not imported. Rebuild the plan after upgrading. A past deadline without a work date, a past work date or an expired block requires explicit rescheduling before the planner can include the task.
 
 [0003_achievement_unlocks](backend/prisma/migrations/0003_achievement_unlocks/migration.sql) adds the claim table. For a database already on `0002_secure`, deploy the pending migration and regenerate Prisma Client before starting the updated API. The legacy credential conversion below applies to upgrades from before `0002_secure`.
 

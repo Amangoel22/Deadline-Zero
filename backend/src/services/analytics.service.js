@@ -1,159 +1,82 @@
-import prisma from "../config/prisma.js";
-
-class AnalyticsService {
+import { dateKey, activityDays } from "../utils/workday.js";
+import db from "../config/prisma.js";
+import users from "./user.service.js";
+const percent = (n, total) => (total ? Math.round((n * 100) / total) : 0);
+export default {
   async getAnalytics(userId) {
-    const [user, tasks, missions] = await Promise.all([
-      prisma.user.findUnique({
-        where: { id: userId },
+    const where = { userId };
+    const routine = await db.routine.findUnique({
+      where,
+      select: { timezone: true },
+    });
+    const timezone = routine?.timezone || "UTC";
+    const todayKey = dateKey(new Date(), timezone);
+    const today = new Date(todayKey);
+    const start = new Date(today.getTime() - 30 * 86400000);
+    const [stats, groups, missions, days] = await Promise.all([
+      users.getStats(userId),
+      db.task.groupBy({
+        by: ["category", "priority", "status"],
+        where,
+        _count: true,
       }),
-
-      prisma.task.findMany({
-        where: { userId },
+      db.mission.groupBy({
+        by: ["status"],
+        where,
+        _sum: { timeFocused: true },
+        _count: true,
       }),
-
-      prisma.mission.findMany({
-        where: { userId },
+      db.task.findMany({
+        where: { userId, status: "COMPLETED", completedAt: { gte: start } },
+        select: { id: true, title: true, completedAt: true },
+        orderBy: { completedAt: "desc" },
       }),
     ]);
-
-    const completedTasks = tasks.filter(
-      (task) => task.status === "COMPLETED"
+    const categoryBreakdown = {},
+      priorityBreakdown = {};
+    let totalTasks = 0,
+      completedTasks = 0;
+    for (const g of groups) {
+      totalTasks += g._count;
+      if (g.status === "COMPLETED") completedTasks += g._count;
+      categoryBreakdown[g.category] =
+        (categoryBreakdown[g.category] || 0) + g._count;
+      priorityBreakdown[g.priority] =
+        (priorityBreakdown[g.priority] || 0) + g._count;
+    }
+    const last30Days = activityDays(today, timezone, days);
+    const completedToday = days
+      .filter(
+        ({ completedAt }) =>
+          completedAt >= today.getTime() - 86400000 &&
+          dateKey(completedAt, timezone) === todayKey,
+      )
+      .map(({ id, title }) => ({ id, title }));
+    const totalFocusSeconds = missions.reduce(
+      (n, m) => n + (m._sum.timeFocused || 0),
+      0,
     );
-
-    const completedMissions = missions.filter(
-      (mission) => mission.status === "COMPLETED"
-    );
-
-    const totalFocusMinutes = completedTasks.reduce(
-      (sum, task) => sum + (task.estimatedDuration || 0),
-      0
-    );
-
-    const categoryBreakdown = {};
-    const priorityBreakdown = {};
-
-    tasks.forEach((task) => {
-      categoryBreakdown[task.category] =
-        (categoryBreakdown[task.category] || 0) + 1;
-
-      priorityBreakdown[task.priority] =
-        (priorityBreakdown[task.priority] || 0) + 1;
-    });
-
-const today = new Date();
-
-const todayCompleted = completedTasks.filter((task) => {
-  const completedDate = new Date(task.updatedAt);
-
-  return (
-    completedDate.getDate() === today.getDate() &&
-    completedDate.getMonth() === today.getMonth() &&
-    completedDate.getFullYear() === today.getFullYear()
-  );
-}).length;
-
-const todayGoal = 5;
-
-const last30Days = [];
-
-for (let i = 29; i >= 0; i--) {
-  const date = new Date();
-  date.setDate(date.getDate() - i);
-
-  const completed = completedTasks.filter((task) => {
-    const completedDate = new Date(task.updatedAt);
-
-    return (
-      completedDate.getDate() === date.getDate() &&
-      completedDate.getMonth() === date.getMonth() &&
-      completedDate.getFullYear() === date.getFullYear()
-    );
-  }).length;
-
-  last30Days.push({
-    date: date.toISOString(),
-    count: completed,
-  });
-}
-
-    const xp = user?.xp || 0;
-
-    let level = 1;
-    let nextLevelXP = 100;
-
-    if (xp >= 100) {
-      level = 2;
-      nextLevelXP = 250;
-    }
-
-    if (xp >= 250) {
-      level = 3;
-      nextLevelXP = 500;
-    }
-
-    if (xp >= 500) {
-      level = 4;
-      nextLevelXP = 900;
-    }
-
-    if (xp >= 900) {
-      level = 5;
-      nextLevelXP = 1500;
-    }
-
-    if (xp >= 1500) {
-      level = 6;
-      nextLevelXP = 2500;
-    }
+    const totalMissions = missions.reduce((n, m) => n + m._count, 0);
+    const completedMissions =
+      missions.find((m) => m.status === "COMPLETED")?._count || 0;
     return {
-      // User Stats
-      xp: user?.xp || 0,
-      streak: user?.streak || 0,
-
-      // Task Stats
-      totalTasks: tasks.length,
-
-      completedTasks: completedTasks.length,
-
-      pendingTasks: tasks.length - completedTasks.length,
-
-      completionRate:
-        tasks.length === 0
-          ? 0
-          : Math.round(
-            (completedTasks.length / tasks.length) * 100
-          ),
-      todayCompleted,
-      todayGoal,
-
-      // Mission Stats
-      totalMissions: missions.length,
-
-      completedMissions: completedMissions.length,
-
-      missionSuccessRate:
-        missions.length === 0
-          ? 0
-          : Math.round(
-            (completedMissions.length / missions.length) * 100
-          ),
-
-      // Productivity
-      totalFocusHours:
-        Math.round((totalFocusMinutes / 60) * 10) / 10,
-
-      // Breakdowns
+      ...stats,
+      totalTasks,
+      completedTasks,
+      pendingTasks: totalTasks - completedTasks,
+      completionRate: percent(completedTasks, totalTasks),
       categoryBreakdown,
       priorityBreakdown,
-
-
-      xp,
-      level,
-      nextLevelXP,
-
       last30Days,
+      todayGoal: 5,
+      todayCompleted: completedToday.length,
+      completedToday,
+      totalMissions,
+      completedMissions,
+      missionSuccessRate: percent(completedMissions, totalMissions),
+      timezone,
+      totalFocusSeconds,
+      totalFocusHours: Math.round(totalFocusSeconds / 360) / 10,
     };
-  }
-}
-
-export default new AnalyticsService();
+  },
+};

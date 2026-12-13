@@ -1,20 +1,5 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Deadline Zero web client
 
-# Run and deploy your AI Studio app
+See the [project setup and migration guide](../README.md). Run `npm run dev` here for the Vite frontend. The default API path is `/api`, proxied to port 4000 during development. Only public configuration belongs in client environment variables.
 
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/ad4558e5-7bd3-4b4b-b14a-e9165d38003e
-
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+The landing tour mounts Dashboard, Tasks and Analytics with sample providers. Keep their preview paths independent of session state, database requests and user storage. Verify the tour at desktop and mobile widths after changing these pages.

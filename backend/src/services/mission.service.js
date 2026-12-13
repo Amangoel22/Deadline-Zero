@@ -1,89 +1,92 @@
-import prisma from '../config/prisma.js';
-
-class MissionService {
-  async startMission(userId, taskId) {
-    return prisma.mission.create({
+import { dayGap } from "../utils/workday.js";
+import db from "../config/prisma.js";
+export function start(userId, taskId) {
+  return db.$transaction(
+    async (tx) => {
+      await tx.task.findUniqueOrThrow({
+        where: {
+          id: taskId,
+          userId,
+          status: { in: ["PENDING", "IN_PROGRESS"] },
+        },
+      });
+      return tx.mission.create({
+        data: { userId, taskId, status: "ACTIVE", startedAt: new Date() },
+        include: { task: true },
+      });
+    },
+    { isolationLevel: "Serializable" },
+  );
+}
+export function missionXP(priority, integrity) {
+  const base = { CRITICAL: 100, HIGH: 70, MEDIUM: 50, LOW: 30 }[priority];
+  return Math.round((base * integrity) / 100);
+}
+export function finish(
+  userId,
+  id,
+  action,
+  { focusTime: seconds, focusIntegrity },
+) {
+  return db.$transaction(async (tx) => {
+    const where = { id, userId, status: "ACTIVE" };
+    const row = await tx.mission.findUniqueOrThrow({ where });
+    const endedAt = new Date();
+    const complete = action === "complete";
+    const timeFocused = Math.max(
+      0,
+      Math.min(
+        seconds,
+        Math.floor((endedAt - (row.startedAt || row.createdAt)) / 1000),
+      ),
+    );
+    const mission = await tx.mission.update({
+      where,
       data: {
-        userId,
-        taskId,
-        status: 'ACTIVE'
+        endedAt,
+        timeFocused,
+        focusIntegrity,
+        status: complete ? "COMPLETED" : "INTERRUPTED",
       },
-      include: {
-        task: true
-      }
     });
-  }
-
-  async getActiveMission(userId) {
-    return prisma.mission.findFirst({
-      where: {
-        userId,
-        status: 'ACTIVE'
-      },
-      include: {
-        task: true
-      }
-    });
-  }
-
-  async getMissionHistory(userId) {
-  return await prisma.mission.findMany({
-    where: {
-      userId,
-      status: "COMPLETED",
-    },
-    include: {
-      task: true,
-    },
-    orderBy: {
-      endedAt: "desc",
-    },
-    take: 5,
+    if (complete) {
+      const task = await tx.task.update({
+        where: {
+          id: row.taskId,
+          userId,
+          status: { in: ["PENDING", "IN_PROGRESS"] },
+        },
+        data: {
+          status: "COMPLETED",
+          completedAt: endedAt,
+          fixedDate:false,plannedFor: null,
+          slotStart: null,
+          slotEnd: null,
+          planMode: null,
+        },
+      });
+      const user = await tx.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: {
+          lastActive: true,
+          streak: true,
+          routine: { select: { timezone: true } },
+        },
+      });
+      const gap = user.lastActive
+        ? dayGap(endedAt, user.lastActive, user.routine?.timezone)
+        : Infinity;
+      const xpEarned = missionXP(task.priority, focusIntegrity);
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          lastActive: endedAt,
+          streak: gap === 0 ? user.streak : gap === 1 ? user.streak + 1 : 1,
+          xp: { increment: xpEarned },
+        },
+      });
+      return { ...mission, xpEarned };
+    }
+    return mission;
   });
 }
-
-async completeMission(id) {
-  const mission = await prisma.mission.update({
-    where: { id },
-    data: {
-      status: "COMPLETED",
-      endedAt: new Date(),
-    },
-    include: {
-      task: true,
-    },
-  });
-
-  await prisma.task.update({
-    where: {
-      id: mission.taskId,
-    },
-    data: {
-      status: "COMPLETED",
-    },
-  });
-
-  const xpEarned =
-    mission.task.priority === "CRITICAL"
-      ? 100
-      : mission.task.priority === "HIGH"
-      ? 70
-      : mission.task.priority === "MEDIUM"
-      ? 50
-      : 30;
-
-  await prisma.user.update({
-    where: {
-      id: mission.userId,
-    },
-    data: {
-      xp: {
-        increment: xpEarned,
-      },
-    },
-  });
-
-  return mission;
-}}
-
-export default new MissionService();

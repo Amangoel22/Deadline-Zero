@@ -1,44 +1,49 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { motion } from 'motion/react';
-import { useState } from 'react';
-import { login } from '../lib/auth.service';
+import { isAxiosError } from "axios";
+import { Mark } from "../components/Brand";
+import { notifySession } from "../context/Session";
+import { Link, useNavigate } from "react-router-dom";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { motion } from "motion/react";
+import { useState } from "react";
+import { login } from "../lib/auth.service";
 
 export default function Login() {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
 
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
 
     try {
-      const user = await login({
+      await login({
         email,
         password,
       });
 
-      localStorage.setItem('userId', user.id);
-      localStorage.setItem('userName', user.name || '');
-      localStorage.setItem('email', user.email);
-
-      navigate('/dashboard');
-    } catch (err: any) {
-      alert(err.response?.data?.message || 'Login failed');
+      notifySession();
+      navigate("/dashboard");
+    } catch (err) {
+      setError(
+        (isAxiosError(err) && err.response?.data?.message) ||
+          "Unable to continue. Please try again.",
+      );
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4">
+    <div className="auth-view min-h-screen bg-background flex flex-col items-center justify-center p-4">
       <Link to="/" className="absolute top-8 left-8 flex items-center gap-3">
-        <img
-          src="/logo.png"
-          alt="Deadline Zero"
-          className="w-10 h-10 object-contain"
-        />
-
+        <Mark />
         <span className="font-semibold tracking-tight text-lg">
           Deadline Zero
         </span>
@@ -60,11 +65,17 @@ export default function Login() {
 
         <form className="space-y-4" onSubmit={handleLogin}>
           <div className="space-y-2">
-            <label className="text-xs font-medium text-muted-foreground">
+            <label
+              htmlFor="email"
+              className="text-xs font-medium text-muted-foreground"
+            >
               Email
             </label>
             <Input
+              id="email"
               type="email"
+              required
+              maxLength={254}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@example.com"
@@ -74,11 +85,14 @@ export default function Login() {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-medium text-muted-foreground">
+              <label
+                htmlFor="password"
+                className="text-xs font-medium text-muted-foreground"
+              >
                 Password
               </label>
               <Link
-                to="#"
+                to="/reset"
                 className="text-xs text-muted-foreground hover:text-primary transition-colors"
               >
                 Forgot password?
@@ -86,7 +100,10 @@ export default function Login() {
             </div>
 
             <Input
+              id="password"
               type="password"
+              required
+              maxLength={128}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -94,13 +111,22 @@ export default function Login() {
             />
           </div>
 
-          <Button type="submit" className="w-full h-11 mt-6 font-medium">
+          {error && (
+            <p role="alert" className="text-sm text-red-300">
+              {error}
+            </p>
+          )}
+          <Button
+            disabled={busy}
+            type="submit"
+            className="w-full h-11 mt-6 font-medium"
+          >
             Sign In
           </Button>
         </form>
 
         <p className="text-center text-sm text-muted-foreground mt-8">
-          Don't have an account?{' '}
+          Don't have an account?{" "}
           <Link
             to="/signup"
             className="text-foreground hover:underline underline-offset-4"
