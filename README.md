@@ -2,60 +2,80 @@
   <img src="frontend/public/favicon.svg" width="64" alt="">
   <h1>Deadline Zero</h1>
   <p><strong>What should I work on next, and when can I fit it in?</strong></p>
-  <p><a href="#how-it-works">How it works</a> · <a href="#progress-and-achievements">Achievements</a> · <a href="TECHNICAL.md#quick-start">Run locally</a> · <a href="TECHNICAL.md">Technical guide</a></p>
+  <p><a href="https://frontend-6p1e.onrender.com/"><strong>Open the live app ↗</strong></a> · <a href="#how-planning-works">How planning works</a> · <a href="#run-locally">Run locally</a> · <a href="TECHNICAL.md">Technical guide</a></p>
+  <p><code>React 19</code> <code>TypeScript</code> <code>Node.js</code> <code>Express 5</code> <code>Prisma 6</code> <code>PostgreSQL</code></p>
 </div>
 
-Deadline Zero turns open tasks into a seven-day plan starting with the time you have left today. It works around classes, meetings and other recurring commitments, recommends a task to start, and gives you a focused workspace to finish it.
+Deadline Zero turns your tasks, deadlines and recurring commitments into a seven-day schedule. It finds time for focused work, warns you when a deadline looks tight and helps you decide what to do when the day changes.
 
-## How it works
+**Try it without signing up.** On the [live homepage](https://frontend-6p1e.onrender.com/), switch between **Daily plan**, **Tasks** and **Analytics** to explore the workspace with sample data.
 
-### 1. Give the planner your real schedule
+## A morning with Deadline Zero
 
-Set your time zone and waking hours. Select **Set separate work hours** if you want a shorter workday. Add fixed commitments on the days they repeat. After changing hours in Settings, rebuild your plan on the dashboard.
+It’s 9:15. Class starts at 10:00. A portfolio submission due today needs two hours, and tomorrow’s reading needs 30 minutes. Which one should you start?
 
-Give each task an estimate and a priority. Leave the deadline blank unless the task has a due date. Creating a task from Calendar fills in the selected deadline. To choose when you’ll work on it, use **Choose work date** or **Reschedule** in Tasks.
+| Time | Your plan | Why it fits |
+| --- | --- | --- |
+| 9:15–9:45 | Read the assigned chapter | The reading fits before class. |
+| 9:45–10:00 | Take a break | With 15 minutes left, no other task fits. |
+| 10:00–11:00 | Attend class | A recurring commitment keeps this hour free of tasks. |
+| 11:00–13:00 | Finish the portfolio | The earliest uninterrupted two-hour block goes to the nearer deadline. |
 
-**Scheduled today** shows booked sessions in time order. **Due today** and **Due later** use the deadline. In Calendar, a bar marks scheduled work and a dot marks a deadline. Select a day to see both lists.
+**The portfolio gets first choice of time. The reading gets done first.** That distinction between priority and availability drives the planner.
 
-### 2. See what fits this week
+## The workspace
 
-Once you save a routine, adding a task updates your schedule automatically. The planner looks at today and the next six days. It handles dates you explicitly chose first, then considers earlier deadlines before later ones. For equal deadlines, priority, urgency and estimated duration help decide the order.
-
-Imagine you have 45 minutes before class, a two-hour portfolio submission and a 30-minute reading assignment. The planner reserves class time and looks for a continuous two-hour slot for the portfolio. If the portfolio cannot fit anywhere today, it stays open and the shorter assignment can still make the plan.
-
-If a deadline looks tight, the dashboard shows the largest available block. You can revise your estimate, adjust your hours or accept a suggested split into two separate tasks. You can opt into Gemini to reorder tasks. The scheduler still enforces your availability, and the default ranking works without an AI key.
-
-**Missed a task?** The dashboard keeps it out of future plans until you choose **Reschedule** and confirm a work date. The original deadline stays visible. The app suggests a recovery slot when one fits. You confirm the day, and the planner finds a time.
-
-### 3. Start a mission
-
-When a commitment starts within 15 minutes, the dashboard suggests a short task that fits or a break. Start the recommended task or pick another in Mission Center. Mission Center lists today’s remaining sessions in time order. Expand **Mission resources** to customize the list, or select **Begin Mission** right away.
-
-Switching tabs pauses the timer. When you return, you can confirm you were working, report a distraction or use a focus pass. The app measures time away and relies on your answer. It cannot see what you did in the other tab.
-
-When the timer ends, you can request 5, 15 or 30 extra minutes. The planner checks for conflicts with commitments and adjusts remaining work. Finishing a mission updates the plan and shows a next step.
-
-Choose **End session** to review focus time. Select **Append quick notes to this task** to keep your notes. Otherwise they disappear when the session ends.
-
-- **End session, keep task open** records focus time so you can return to the task later.
-- **Mark task complete** closes the task and awards XP based on priority and integrity, even if you finish early. A high-priority mission starts at 70 XP. At 96% integrity it earns 67 XP.
-
-## Progress and achievements
-
-If you repeatedly underestimate tasks in one category, the task editor can suggest a longer duration based on your recent focus sessions. You decide whether to use it.
-
-Analytics shows today's completed tasks, recent missions, focus time and a 30-day activity calendar. Each of the 15 achievements shows its requirement and current progress.
-
-When you reach a milestone, follow the notification to **Analytics → Achievements** and select **Unlock**. Claimed badges stay in your collection even if a streak ends.
-
-## Run it locally
-
-You'll need Node.js 24+, npm and PostgreSQL. Follow the [quick start](TECHNICAL.md#quick-start) to install dependencies, initialize an empty database and launch the app. For an existing installation, read the [upgrade guide](TECHNICAL.md#existing-database-upgrade) first.
-
-| Layer | Built with |
+| Screen | What you can do |
 | --- | --- |
-| Web app | React, TypeScript, Vite, Tailwind CSS, Motion |
-| API | Node.js, Express, Zod |
-| Storage | PostgreSQL, Prisma |
+| **Dashboard** | See your next session, today’s timeline, later work dates and tasks that need attention. |
+| **Tasks** | Capture estimates, priorities and notes. Filter by what’s scheduled today or what’s due today. |
+| **Calendar** | See work blocks and deadlines separately. A bar marks scheduled work and a dot marks a deadline. |
+| **Mission Center** | Start a focused session, choose resources, take a break and save notes back to the task. |
+| **Analytics** | Review completed tasks, focus time, recent missions, a 30-day activity calendar and 15 achievements. |
+| **Settings** | Set your time zone, waking hours, preferred work hours and recurring commitments. |
 
-[Architecture](TECHNICAL.md#architecture) · [API reference](TECHNICAL.md#api) · [Testing](TECHNICAL.md#testing) · [Deployment](TECHNICAL.md#deployment)
+## How planning works
+
+1. **Find free time.** The planner checks the rest of today and the next six days. It removes classes, meetings and other fixed commitments from your working hours.
+2. **Order the tasks.** Tasks with a work date you chose get first choice on that day. The default planner then considers earlier deadlines first, using priority, urgency and estimated duration to break ties.
+3. **Find a continuous block.** Each task gets the earliest available gap that fits. Shorter gaps stay available for other tasks. Adding a task triggers a fresh planning attempt. After changing your working hours, rebuild the plan from the dashboard.
+4. **Show what needs a decision.** If a three-hour task has only a two-hour gap, you can split it into two separate tasks, change the estimate or adjust your hours. The planner shows the trade-off and waits for your choice.
+
+> **A deadline and a work date mean different things.** A report can be due Friday and scheduled for Wednesday. If you miss Wednesday’s session, Deadline Zero suggests a recovery slot when one fits. You choose **Reschedule** and confirm a day before the task reenters the plan. Friday’s deadline stays visible.
+
+### Where AI fits
+
+The app works without an AI key. On a manual rebuild, you can ask Gemini to reorder eligible tasks. It receives temporary task numbers, priorities, estimates and time remaining until deadlines. Task titles, notes and routine details stay out of that request. The scheduler still enforces availability and falls back to local ranking if Gemini is unavailable.
+
+## From focus to feedback
+
+Choose **Begin Mission** to start the timer. Switching tabs pauses it. When you return, you can confirm you were working, report a distraction or use a focus pass. The app measures time away and relies on your answer. It cannot see the other tab’s contents.
+
+- **Need more time?** Request 5, 15 or 30 extra minutes. The planner checks for commitment conflicts and adjusts the remaining work.
+- **Stopping midway?** End the session and keep the task open. You can append quick notes to the task before leaving.
+- **Finished?** Mark the task complete to update the plan, see the next recommendation and earn XP. A high-priority mission at 96% integrity earns 67 XP out of 70.
+
+Over time, the task editor compares recorded focus time with your estimates for similar work. If you regularly underestimate a category, it suggests a longer duration that you can accept or ignore. In **Analytics → Achievements**, select **Unlock** to claim a milestone. Claimed badges stay in your collection even if a streak ends.
+
+## Inside the project
+
+| Area | Where to look |
+| --- | --- |
+| Web interface | [React pages](frontend/src/pages) and [components](frontend/src/components) built with TypeScript, Vite, Tailwind CSS and Motion |
+| Planning | [Task scoring](backend/src/utils/decisionEngine.js), [ranking and replanning](backend/src/services/plan.service.js) and [weekly time blocks](backend/src/services/week.js) |
+| Focus and rewards | [Mission timer](frontend/src/components/mission/MissionMode.tsx), [completion and XP](backend/src/services/mission.service.js) and [achievement rules](backend/src/services/achievement.service.js) |
+| API and storage | [Express routes](backend/src/routes), [Prisma schema](backend/prisma/schema.prisma) and [PostgreSQL migrations](backend/prisma/migrations) |
+
+## Run locally
+
+You’ll need **Node.js 24+**, npm and PostgreSQL. Follow the [quick start](TECHNICAL.md#quick-start) to install dependencies, configure the database and launch the web app and API. If you already have a database, read the [upgrade guide](TECHNICAL.md#existing-database-upgrade) first.
+
+After setup, run these checks from the repository root.
+
+| Command | Purpose |
+| --- | --- |
+| `npm run lint` | Check code quality and frontend types. |
+| `npm test` | Run backend and frontend tests. [Database tests](TECHNICAL.md#testing) require a separate migrated test database. |
+| `npm run build` | Type-check and build the production frontend. |
+
+[Architecture](TECHNICAL.md#architecture) · [API reference](TECHNICAL.md#api) · [Deploy on Render](TECHNICAL.md#render-with-one-public-url) · [Troubleshooting](TECHNICAL.md#troubleshooting)
