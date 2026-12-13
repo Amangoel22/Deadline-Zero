@@ -1,75 +1,58 @@
-# React + TypeScript + Vite
+<div align="center">
+  <img src="frontend/public/favicon.svg" width="64" alt="">
+  <h1>Deadline Zero</h1>
+  <p><strong>What should I work on next, and when can I fit it in?</strong></p>
+  <p><a href="#how-it-works">How it works</a> · <a href="#progress-and-achievements">Achievements</a> · <a href="TECHNICAL.md#quick-start">Run locally</a> · <a href="TECHNICAL.md">Technical guide</a></p>
+</div>
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Deadline Zero turns open tasks into a plan for the time you have left today. It works around classes, meetings and other recurring commitments, recommends a task to start, and gives you a focused workspace to finish it.
 
-Currently, two official plugins are available:
+![Dashboard recommending Submit design portfolio, with a timed schedule and upcoming deadlines](docs/screenshots/dashboard.png)
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## How it works
 
-## React Compiler
+### 1. Give the planner your real schedule
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Set your time zone, waking hours and preferred work window. Add fixed commitments on the days they repeat. Then enter tasks with an estimated duration, priority and optional deadline. The calendar shows what is due, and the dashboard shows when you can work on it.
 
-## Expanding the ESLint configuration
+### 2. Build today's plan
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+Imagine you have 45 minutes before class, a two-hour portfolio submission and a 30-minute reading assignment. The planner reserves class time and looks for a continuous two-hour slot for the portfolio. If the portfolio cannot fit anywhere today, it stays open and the shorter assignment can still make the plan.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+The default ranking weighs priority, deadline proximity and duration. You can opt into Gemini to reorder tasks. The scheduler still enforces your availability, and the default ranking works without an AI key.
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+### 3. Start a mission
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+Start the recommended task or pick another in Mission Center. Choose your work resources, start the timer and keep notes beside the countdown.
 
-```
+![Active portfolio mission with countdown, focus passes, work resources, notes and recharge controls](docs/screenshots/focus.png)
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Switching tabs pauses the timer. When you return, you can confirm you were working, report a distraction or use a focus pass. The app measures time away and relies on your answer. It cannot see what you did in the other tab.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+Finish the mission to complete the task and earn XP. A high-priority mission starts at 70 XP. At 96% integrity it earns 67 XP. Ending a mission early without completing it leaves the task open.
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Progress and achievements
 
-```
+Analytics shows today's completed tasks, recent missions, focus time and a 30-day activity calendar. Each of the 15 achievements shows its requirement and current progress.
+
+![Achievement cards showing progress, a claimed First Task badge and a 100 XP badge ready to unlock](docs/screenshots/achievements.png)
+
+When you reach a milestone, follow the notification to **Analytics → Achievements** and select **Unlock**. Claimed badges stay in your collection even if a streak ends.
+
+<p align="center">
+  <img src="docs/screenshots/unlock.png" width="720" alt="First Task achievement celebration">
+</p>
+
+## Run it locally
+
+You'll need Node.js 24+, npm and PostgreSQL. Follow the [quick start](TECHNICAL.md#quick-start) to install dependencies, initialize an empty database and launch the app. For an existing installation, read the [upgrade guide](TECHNICAL.md#existing-database-upgrade) first.
+
+| Layer | Built with |
+| --- | --- |
+| Web app | React, TypeScript, Vite, Tailwind CSS, Motion |
+| API | Node.js, Express, Zod |
+| Storage | PostgreSQL, Prisma |
+
+[Architecture](TECHNICAL.md#architecture) · [API reference](TECHNICAL.md#api) · [Testing](TECHNICAL.md#testing) · [Deployment](TECHNICAL.md#deployment)
+
+*Screenshots use a fictional demo account and sample tasks.*

@@ -17,12 +17,22 @@ model User {
   streak    Int      @default(0)
   lastActive DateTime?
 
+  unlocks    AchievementUnlock[]
   tasks      Task[]
   missions   Mission[]
   routine    Routine?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model AchievementUnlock {
+  userId     String
+  badgeId    String
+  unlockedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, badgeId])
 }
 
 model Routine {
