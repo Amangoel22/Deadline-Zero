@@ -8,18 +8,20 @@
 
 Deadline Zero turns your tasks, deadlines and recurring commitments into a seven-day schedule. It finds time for focused work, warns you when a deadline looks tight and helps you decide what to do when the day changes.
 
+![Dashboard recommending a 30-minute reading task before class, with the portfolio scheduled for 11:45](docs/screenshots/dashboard.png)
+
 **Try it without signing up.** On the [live homepage](https://frontend-6p1e.onrender.com/), switch between **Daily plan**, **Tasks** and **Analytics** to explore the workspace with sample data.
 
 ## A morning with Deadline Zero
 
-It’s 9:15. Class starts at 10:00. A portfolio submission due today needs two hours, and tomorrow’s reading needs 30 minutes. Which one should you start?
+In the demo above, it’s 9:48 and class starts at 10:45. A portfolio submission due today needs two hours, and tomorrow’s reading needs 30 minutes. Which one should you start?
 
 | Time | Your plan | Why it fits |
 | --- | --- | --- |
-| 9:15–9:45 | Read the assigned chapter | The reading fits before class. |
-| 9:45–10:00 | Take a break | With 15 minutes left, no other task fits. |
-| 10:00–11:00 | Attend class | A recurring commitment keeps this hour free of tasks. |
-| 11:00–13:00 | Finish the portfolio | The earliest uninterrupted two-hour block goes to the nearer deadline. |
+| 9:48–10:18 | Read the assigned chapter | The reading fits before class. |
+| 10:18–10:38 | Organize research files | A 20-minute task fits, leaving seven minutes before class. |
+| 10:45–11:45 | Attend class | A recurring commitment keeps this hour free of tasks. |
+| 11:45–13:45 | Finish the portfolio | The earliest uninterrupted two-hour block goes to the nearer deadline. |
 
 **The portfolio gets first choice of time. The reading gets done first.** That distinction between priority and availability drives the planner.
 
@@ -51,11 +53,17 @@ The app works without an AI key. On a manual rebuild, you can ask Gemini to reor
 
 Choose **Begin Mission** to start the timer. Switching tabs pauses it. When you return, you can confirm you were working, report a distraction or use a focus pass. The app measures time away and relies on your answer. It cannot see the other tab’s contents.
 
+![Reading mission with the focus timer, integrity score, resources and quick notes](docs/screenshots/focus.png)
+
 - **Need more time?** Request 5, 15 or 30 extra minutes. The planner checks for commitment conflicts and adjusts the remaining work.
 - **Stopping midway?** End the session and keep the task open. You can append quick notes to the task before leaving.
 - **Finished?** Mark the task complete to update the plan, see the next recommendation and earn XP. A high-priority mission at 96% integrity earns 67 XP out of 70.
 
 Over time, the task editor compares recorded focus time with your estimates for similar work. If you regularly underestimate a category, it suggests a longer duration that you can accept or ignore. In **Analytics → Achievements**, select **Unlock** to claim a milestone. Claimed badges stay in your collection even if a streak ends.
+
+![First Task unlocked, with 70 XP earned and progress toward the next badges](docs/screenshots/achievements.png)
+
+*All screenshots use a fictional demo account.*
 
 ## Inside the project
 
