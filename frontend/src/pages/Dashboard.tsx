@@ -1,4 +1,4 @@
-import {useAdvice,Risks,NextAction} from "../components/PlanAdvice";
+import { useAdvice, Risks, NextAction } from "../components/PlanAdvice";
 import RescheduleTask from "../components/RescheduleTask";
 import { Orbit } from "../components/Brand";
 import { useEffect, useState } from "react";
@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Plus, Clock3, CheckCircle2 } from "lucide-react";
 import { useTasks } from "../context/TaskContext";
 import { useRoutine } from "../context/RoutineContext";
-import { dayKey, dueLabel, freeMinutes } from "../utils/workday";
+import { dayKey, dueLabel, freeMinutes, daySchedule } from "../utils/workday";
 import api from "../lib/api";
 
 type Slot = {
@@ -44,7 +44,10 @@ export default function Dashboard({ preview }: { preview?: Plan }) {
       hourCycle: "h23",
     })
     .slice(0, 5);
-  const {advice,failed}=useAdvice(!preview&&!!routine&&!loading,clock);
+  const { advice, failed } = useAdvice(
+    !preview && !!routine && !loading,
+    clock,
+  );
   const open = tasks.filter(
     (t) => t.status !== "completed" && t.id !== active?.task.id,
   );
@@ -54,12 +57,16 @@ export default function Dashboard({ preview }: { preview?: Plan }) {
         (t.plannedFor === today && t.slotEnd && t.slotEnd <= clock)
       : t.deadline && t.deadline.slice(0, 10) < today,
   );
-  const later = open.filter((t) => t.plannedFor > today).sort((a,b)=>(a.plannedFor+(a.slotStart||"")).localeCompare(b.plannedFor+(b.slotStart||"")));
+  const later = open
+    .filter((t) => t.plannedFor > today)
+    .sort((a, b) =>
+      (a.plannedFor + (a.slotStart || "")).localeCompare(
+        b.plannedFor + (b.slotStart || ""),
+      ),
+    );
   const excluded = new Set([...missed, ...later]);
   const eligible = open.filter((t) => !excluded.has(t));
-  const scheduled = eligible
-    .filter((t) => t.slotStart && t.slotEnd)
-    .sort((a, b) => a.slotStart.localeCompare(b.slotStart));
+  const scheduled = daySchedule(eligible, today, clock);
   const plan =
     preview ||
     (scheduled.length || emptyDay === today
@@ -165,7 +172,7 @@ export default function Dashboard({ preview }: { preview?: Plan }) {
           New task
         </Link>
       </header>
-      {!preview&&!active&&<NextAction now={now}/>}
+      {!preview && !active && <NextAction now={now} />}
       <section
         className={
           panel +
@@ -233,7 +240,7 @@ export default function Dashboard({ preview }: { preview?: Plan }) {
           <Link className={action} to="/tasks" state={{ create: true }}>
             {tasks.length ? "Add a task" : "Add your first task"}
           </Link>
-        ) : waiting ? null : (
+        ) : waiting && !later.length ? null : (
           <>
             <div className="flex items-center flex-wrap gap-4">
               {next ? (
@@ -254,9 +261,9 @@ export default function Dashboard({ preview }: { preview?: Plan }) {
               >
                 {building
                   ? "Scheduling…"
-                  : plan
+                  : plan || later.length
                     ? "Rebuild plan"
-                    : "Build Today's Plan"}
+                    : "Build plan"}
               </button>
             </div>
             <label className="flex items-start gap-2 text-xs text-neutral-400">
@@ -281,8 +288,13 @@ export default function Dashboard({ preview }: { preview?: Plan }) {
           {notice}
         </p>
       )}
-      {failed&&<p role="alert">Couldn’t load planning suggestions. Your saved schedule is still available.</p>}
-      {!preview&&routine&&<Risks advice={advice} today={today}/>}
+      {failed && (
+        <p role="alert">
+          Couldn’t load planning suggestions. Your saved schedule is still
+          available.
+        </p>
+      )}
+      {!preview && routine && <Risks advice={advice} today={today} />}
       {!preview &&
         routine &&
         [missed, later].map(
@@ -309,20 +321,29 @@ export default function Dashboard({ preview }: { preview?: Plan }) {
                         {t.plannedFor
                           ? (i ? "Work date · " : "Missed · ") +
                             t.plannedFor +
-                            (t.slotEnd ? i?" · "+t.slotStart+" – "+t.slotEnd:" at " + t.slotEnd : "")
+                            (t.slotEnd
+                              ? i
+                                ? " · " + t.slotStart + " – " + t.slotEnd
+                                : " at " + t.slotEnd
+                              : "")
                           : dueLabel(t.deadline, today)}
                       </p>
                     </div>
                     <RescheduleTask
-                      suggestion={advice?.recovery.find(s=>s.taskId===t.id)} task={t}
+                      suggestion={advice?.recovery.find(
+                        (s) => s.taskId === t.id,
+                      )}
+                      task={t}
                       today={today}
                       disabled={building}
-                      onSaved={(date) => {
+                      onSaved={(date, failed) => {
                         setEmptyDay("");
                         setNotice(
-                          date === today
-                            ? "Work date saved. Check today’s schedule for availability."
-                            : "Work date saved for " + date + ".",
+                          failed
+                            ? "Work date saved. Rebuild your plan to find a time."
+                            : date === today
+                              ? "Work date saved. Check today’s schedule for availability."
+                              : "Work date saved for " + date + ".",
                         );
                       }}
                     />

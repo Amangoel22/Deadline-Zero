@@ -2,7 +2,7 @@
 
 [Back to the project overview](README.md)
 
-Deadline Zero turns a task list into a daily schedule. Users set working hours and recurring commitments, choose a focus mission, and track completed work, focus time, XP and streaks. Planning works locally on the server. Gemini ranking is optional.
+Deadline Zero turns a task list into a rolling seven-day schedule. Users set working hours and recurring commitments, choose a focus mission, and track completed work, focus time, XP and streaks. Planning works locally on the server. Gemini ranking is optional.
 
 **Upgrading an existing installation?** Read [Existing database upgrade](#existing-database-upgrade) first. Migration `0002_secure` removes plaintext passwords. Existing users keep their accounts but must set new passwords through verified recovery.
 
@@ -32,7 +32,7 @@ npm --prefix backend run dev
 
 In a second terminal, run `npm run dev` from the root. Open [the web app](http://localhost:3000). The [API health check](http://127.0.0.1:4000/) returns `{"success":true}` when Express responds. It does not check PostgreSQL connectivity.
 
-Create a test account with a password of 8–128 characters. Save a routine, create a task that fits today's remaining time, build a plan and start a mission. Finish it and check Analytics. If the day has no available slots, start from Tasks or adjust the routine in Settings.
+Create a test account with a password of 8–128 characters. Save a routine, create a task that fits today's remaining time, check its automatic placement and start a mission. Finish it and check Analytics. If the day has no available slots, start from Tasks or adjust the routine in Settings.
 
 ## Configuration
 
@@ -43,6 +43,7 @@ Create a test account with a password of 8–128 characters. Save a routine, cre
 | `PORT` | Backend | Defaults to `4000`. The local Vite proxy targets this port. |
 | `NODE_ENV` | Backend | Set to `production` on the deployed API to enable secure cookies and production origin checks. |
 | `VITE_API_URL` | Frontend, build time | Defaults to `/api`. See `frontend/.env.example`. An override must include the API prefix. |
+| `VITE_RECOVERY_CONTACT` | Optional public text on the reset screen. Set a support channel or operator contact at frontend build time. |
 | `GEMINI_API_KEY` and `GEMINI_MODEL` | Backend only | Optional credentials and supported model identifier for user-selected ranking. Leave both unset for local planning. |
 | `TEST_DATABASE_URL` | Test process | Separate, migrated local PostgreSQL database for integration tests. Export it in the test shell. |
 
@@ -66,10 +67,20 @@ The browser runs React 19, TypeScript, React Router, Tailwind CSS and Motion. Ax
 ### How data moves
 
 - **Accounts.** Signup stores a salted scrypt hash. The server issues a 12-hour HttpOnly, SameSite=Lax cookie and stores a digest of the session token. Logout revokes that session. Recovery revokes all sessions for the account.
-- **Routines.** Each user can have one routine with a time zone and recurring commitments. Saving replaces the commitment list in one nested database write. Weekdays use Sunday `0` through Saturday `6`.
-- **Planning.** The server considers up to 100 pending or in-progress tasks. It fits whole sessions around commitments through the end of the current day. Opt-in Gemini ranking sends temporary indexes, priorities, durations and hours until deadlines. Task names, notes and routines stay out of that request. Invalid output, missing configuration or a timeout falls back to local ordering.
+- **Routines.** Each user can have one routine with a time zone and recurring commitments. Saving replaces the commitment list in one nested database write. Weekdays use Sunday `0` through Saturday `6`. Optional `preferredWorkStart` and `preferredWorkEnd` narrow the waking window. The scheduler stops at midnight for overnight routines.
+- **Planning.** The local planner fits eligible open tasks around commitments over seven calendar days. Gemini ranking is available for up to 100 eligible tasks. Opt-in Gemini ranking sends temporary indexes, priorities, durations and hours until deadlines. Task names, notes and routines stay out of that request. Invalid output, missing configuration or a timeout falls back to local ordering.
 - **Missions.** One active mission is allowed per user. Completion updates the mission, task, XP and streak in a transaction. Interruption leaves the task open. Deleting a task also deletes its related mission history and resources.
 - **Progress.** Analytics counts completed tasks by completion time and sums recorded mission focus seconds. Planned work dates and time blocks are stored on tasks in PostgreSQL. The browser caches in-progress focus state in session storage. The database remains authoritative for completed records.
+
+### Planning and recommendations
+
+- [Planning service](backend/src/services/plan.service.js) reads the routine and open tasks, excludes active missions and separates missed work. Local order uses the earliest deadline first, undated tasks last, then descending [decision score](backend/src/utils/decisionEngine.js) for ties. Gemini can change the order on explicit builds. Automatic updates use local ranking.
+- [Weekly scheduler](backend/src/services/week.js) builds free intervals in the routine time zone for today plus six days. It places user-selected dates first, then assigns each remaining task to the first interval that fits before or on its deadline. It preserves shorter gaps for later tasks. A confirmed date can be after the original deadline. The dashboard flags that conflict. Dates beyond the horizon retain their date without a time block.
+- Task creation, edits, deletion, confirmed rescheduling, splitting and mission completion trigger a planning attempt. A failed automatic plan does not roll back the original save. Rebuild manually after a failure or a routine change. The horizon advances when planning runs. There is no nightly scheduling job.
+- A missed block or overdue task stays outside automatic placement. Recovery proposals use remaining gaps and require confirmation. A proposal reserves no time in storage. A confirmed split produces two independent tasks with the same deadline and separate mission rewards.
+- [Dashboard advice](frontend/src/components/PlanAdvice.tsx) previews local placement without saving. The suggested time can change if the plan changes or Gemini supplied a different order. Deadline warnings describe the current placement attempt, not a mathematical guarantee of infeasibility.
+- Timer extensions reserve additional minutes from the current time and replan other tasks. The server rejects overlap with a recurring commitment or crossing midnight. Extra timer minutes are kept in browser session storage. Completing a mission triggers another plan update.
+- Estimate suggestions use the latest 100 completed missions with at least one recorded focus minute. For each category, take up to ten recent actual-to-estimated duration ratios with valid estimates. Require three samples and a lower median above 1.05. Cap the multiplier at three. The editor rounds up to five minutes, capped at 1,440 minutes.
 
 ### Achievement lifecycle
 
@@ -90,10 +101,14 @@ The table uses paths relative to `/api`. The health route is `GET /` on the API 
 | `GET /tasks/:id`, `PATCH /tasks/:id`, `DELETE /tasks/:id` | Read, edit or permanently delete an owned task. |
 | `GET /routine`, `POST /routine` | Read or replace availability and commitments. |
 | `POST /tasks/:id/reschedule` | Set a work date with `{"date":"YYYY-MM-DD"}` in the routine time zone. The original deadline stays unchanged. |
+| `GET /plan/advice` | Preview local capacity issues and recovery proposals without writing slots. |
+| `POST /tasks/:id/split` | Confirm the original total and first part in minutes using `{"total":180,"minutes":120}`. |
+| `GET /estimates` | Return category adjustment factors and sample counts for the current account. |
+| `POST /missions/:id/extend` | Replan around an active session using `{"minutes":15}`. Accepts 5, 15 or 30. |
 | `POST /plan` | Build a schedule. Send `{"ai":false}` for local ranking or `{"ai":true}` to request Gemini. |
 | `POST /missions/start` | Start an open task using its `taskId`. |
 | `GET /missions/active`, `GET /missions/history` | Current mission and the five most recent completed missions. |
-| `PATCH /missions/:id/complete`, `PATCH /missions/:id/interrupt` | Finish or interrupt the active mission. `focusTime` is measured in seconds and capped by elapsed time. The client reports `focusIntegrity` from 0 to 100. Completion awards the rounded priority reward multiplied by integrity divided by 100. |
+| `PATCH /missions/:id/complete`, `PATCH /missions/:id/interrupt` | Finish or interrupt the active mission. `focusTime` is measured in seconds and capped by elapsed time. The client reports `focusIntegrity` from 0 to 100. Both actions accept optional `appendNotes` text. Notes are appended atomically with a blank line between entries. Exceeding 4,000 combined characters returns HTTP 400 and leaves the mission active. Completion awards the rounded product of the priority reward and integrity divided by 100, independent of duration. |
 | `GET /users/stats`, `GET /analytics`, `GET /achievements` | Read progress for the signed-in account. |
 | `POST /achievements/:badgeId/unlock` | Claim a qualifying badge. Returns `data.created` for the first claim, false on repeat, or HTTP 409 if unavailable. |
 
@@ -112,6 +127,8 @@ Private endpoints require a valid session. Common responses include `400` for in
 | Unknown schema, mismatched history or failed migration | Stop and reconcile the discrepancy on an isolated copy before changing the target. |
 
 ### What changes
+
+[0005_fixed_dates](backend/prisma/migrations/0005_fixed_dates/migration.sql) separates user-selected work dates from flexible placements. Existing planned dates are treated as fixed during the upgrade.
 
 [0004_task_slots](backend/prisma/migrations/0004_task_slots/migration.sql) adds work dates and slots. Earlier browser-only plans are not imported. Rebuild the plan after upgrading. A past deadline without a work date, a past work date or an expired block requires explicit rescheduling before the planner can include the task.
 
@@ -186,6 +203,8 @@ Deploy the matching API and frontend together. Compare before-and-after row coun
 
 ### Account recovery
 
+Set `VITE_RECOVERY_CONTACT` in the frontend build to display your public support instructions on `/reset`. Without it, users are directed to whoever set up the workspace.
+
 An operator must verify the person's identity independently before issuing a code. From `backend/` in a private interactive terminal, substitute the verified account email.
 
 ```sh
@@ -227,7 +246,7 @@ Run `npm audit` separately in the root, backend and frontend directories.
 - Install backend dependencies, generate Prisma Client and run `npm --prefix backend start`. Keep Prisma CLI tooling available for migrations and generation. Set `NODE_ENV=production` and the exact HTTPS `APP_ORIGIN`. Prefer a single HTTPS origin for both services. Cross-site deployments need additional cookie and CSRF design.
 - For Supabase session pooler hosts ending in `.pooler.supabase.com`, the API adapter (`backend/src/config/pooler.js`) and Prisma CLI configuration (`backend/prisma.config.ts`) both read `DATABASE_URL` and verify TLS using the bundled public CA (`backend/src/config/supabase-root-2021.crt`). Include these files in the deployment. Prisma 6 may warn that the schema URL is ignored because the adapter supplies the connection. Review [Supabase TLS guidance](https://supabase.com/docs/guides/platform/ssl-enforcement) when rotating the CA or changing providers. The bundled certificate expires April 26, 2031.
 - Keep database privileges narrow. For remote Prisma CLI connections set `sslmode=require` and `sslaccept=strict` in the connection string. Supply the provider CA when required. The application enforces verified TLS for remote or production connections. See [Prisma PostgreSQL configuration](https://www.prisma.io/docs/orm/v6/overview/databases/postgresql).
-- Current limits are process-local. The API allows 180 requests per minute per IP, signup/login/reset share 15 attempts per 15 minutes per IP, and planning allows six requests per minute per account. Configure trusted proxy boundaries and shared enforcement for multiple instances. Budget memory for up to three concurrent scrypt operations per process.
+- Current limits are process-local. The API allows 180 requests per minute per IP, signup/login/reset share 15 attempts per 15 minutes per IP, and explicit plan builds allow six requests per minute per account. Configure trusted proxy boundaries and shared enforcement for multiple instances. Budget memory for up to three concurrent scrypt operations per process.
 - Set provider spending limits before enabling Gemini. Monitor API errors, authentication failures and database health. Exclude credentials, cookies, reset codes and private task contents from logs. Keep backup access restricted and rehearse restoration regularly.
 
 ## Troubleshooting
@@ -237,6 +256,6 @@ Run `npm audit` separately in the root, backend and frontend directories.
 | Missing tables or columns after startup | Verify the target and migration status. Regenerate Prisma Client after schema changes. |
 | Login succeeds but the dashboard redirects | Check the cookie, HTTPS, hostnames and API path. Mixing `localhost` and `127.0.0.1` as browser-facing hosts can break the session. |
 | Writes return 403 | Verify the exact origin and the `X-Deadline-Zero` header. The bundled Axios client supplies it. |
-| Planner has no sessions | Check open tasks, estimates, time zone, working hours and commitments. The planner skips tasks that cannot fit today. |
+| Planner has no sessions | Check open tasks, estimates, time zone, working hours and commitments. Review later dates, missed tasks and the largest free block before the deadline. Confirm a work date for missed tasks. |
 | Local ranking appears after selecting Gemini | Verify both server-side Gemini variables, provider availability and quotas. Local scheduling remains available. |
 | Integration tests are skipped | Export `TEST_DATABASE_URL` in the same shell that runs tests and migrate that database first. |

@@ -70,3 +70,42 @@ databaseTest(
     assert.equal((await request("analytics")).data.completedTasks, 0);
   },
 );
+
+databaseTest(
+  "session notes append once, preserve the original and roll back on overflow",
+  async (_t, { account }) => {
+    const { request } = await account();
+    const task = (
+      await request("tasks", "POST", {
+        title: "Slides",
+        category: "WORK",
+        description: "Original",
+      })
+    ).data;
+    const begin = async () =>
+      (await request("missions/start", "POST", { taskId: task.id })).data.id;
+    const first = await begin();
+    const interrupt = (appendNotes) =>
+      request("missions/" + first + "/interrupt", "PATCH", { appendNotes });
+    assert.equal((await interrupt("a".repeat(4000))).status, 400);
+    assert.equal((await request("missions/active")).data.id, first);
+    assert.equal((await interrupt("Draft")).status, 200);
+    assert.equal((await interrupt("Draft")).status, 404);
+    const open = (await request("tasks/" + task.id)).data;
+    assert.equal(open.status, "PENDING");
+    assert.equal(open.description, "Original\n\nDraft");
+    assert.equal((await request("users/stats")).data.xp, 0);
+    const second = await begin();
+    assert.equal(
+      (
+        await request("missions/" + second + "/complete", "PATCH", {
+          appendNotes: "Final",
+        })
+      ).status,
+      200,
+    );
+    const done = (await request("tasks/" + task.id)).data;
+    assert.equal(done.description, "Original\n\nDraft\n\nFinal");
+    assert.equal(done.status, "COMPLETED");
+  },
+);

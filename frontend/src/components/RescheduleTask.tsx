@@ -3,15 +3,17 @@ import { useTasks, type Task } from "../context/TaskContext";
 import api from "../lib/api";
 
 export default function RescheduleTask({
-  suggestion,task,
+  suggestion,
+  task,
   today,
   disabled = false,
   onSaved,
 }: {
-  suggestion?:{date:string;startTime:string};task: Task;
+  suggestion?: { date: string; startTime: string };
+  task: Task;
   today: string;
   disabled?: boolean;
-  onSaved?: (date: string) => void;
+  onSaved?: (date: string, planningFailed: boolean) => void;
 }) {
   const { refresh } = useTasks();
   const [editing, setEditing] = useState(false);
@@ -22,13 +24,30 @@ export default function RescheduleTask({
   const [error, setError] = useState(false);
   if (!editing)
     return (
-      <div className="space-y-2">{suggestion&&<p className="text-sm text-primary">Suggested · {suggestion.date} at {suggestion.startTime}</p>}<button
-        className="action-secondary"
-        disabled={disabled}
-        onClick={() => {setDate(suggestion?.date||date);setEditing(true)}}
-      >
-        Reschedule
-      </button></div>
+      <div className="space-y-2">
+        {suggestion && (
+          <p className="text-sm text-primary">
+            Suggested · {suggestion.date} at {suggestion.startTime}
+          </p>
+        )}
+        <button
+          className="action-secondary"
+          disabled={disabled}
+          onClick={() => {
+            setDate(
+              suggestion?.date ||
+                (task.plannedFor > today ? task.plannedFor : today),
+            );
+            setError(false);
+            setEditing(true);
+          }}
+        >
+          {task.plannedFor ||
+          (task.deadline && task.deadline.slice(0, 10) < today)
+            ? "Reschedule"
+            : "Choose work date"}
+        </button>
+      </div>
     );
   return (
     <form
@@ -39,9 +58,11 @@ export default function RescheduleTask({
         setSaving(true);
         setError(false);
         try {
-          await api.post("/tasks/" + task.id + "/reschedule", { date });
+          const response = await api.post("/tasks/" + task.id + "/reschedule", {
+            date,
+          });
           await refresh();
-          onSaved?.(date);
+          onSaved?.(date, !!response.data.data.planningFailed);
           setEditing(false);
         } catch {
           setError(true);
@@ -76,7 +97,7 @@ export default function RescheduleTask({
         Cancel
       </button>
       <p className="w-full text-neutral-400">
-        The deadline stays the same. Build a plan on the selected day to find a
+        The deadline stays the same. The planner will look for an available
         time.
       </p>
       {error && (

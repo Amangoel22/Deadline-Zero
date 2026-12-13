@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dayKey, dueLabel, freeMinutes } from "../src/utils/workday.ts";
+import {
+  dayKey,
+  dueLabel,
+  freeMinutes,
+  daySchedule,
+  scheduledOn,
+} from "../src/utils/workday.ts";
 const routine = {
   wakeTime: "07:00",
   sleepTime: "23:00",
@@ -33,4 +39,33 @@ test("only count remaining free minutes, excluding overlapping and off-day event
       expected,
     );
   }
+});
+
+test("work dates are independent of deadlines and elapsed sessions leave the recommendation queue", () => {
+  const day = "2026-12-13";
+  const morning = {
+    plannedFor: day,
+    slotStart: "09:00",
+    slotEnd: "10:00",
+    deadline: "2026-12-18",
+    status: "pending",
+  };
+  const noon = {
+    ...morning,
+    deadline: "",
+    slotStart: "12:00",
+    slotEnd: "13:00",
+  };
+  const tasks = [
+    noon,
+    { ...morning, plannedFor: "2026-12-14", deadline: day },
+    { ...noon, status: "completed" },
+    morning,
+    { ...noon, slotEnd: null },
+  ];
+  assert.equal(scheduledOn(morning, day), true);
+  assert.equal(scheduledOn(morning, morning.deadline), false);
+  assert.deepEqual(daySchedule(tasks, day), [morning, noon]);
+  assert.deepEqual(daySchedule(tasks, day, "10:00"), [noon]);
+  assert.deepEqual(daySchedule(tasks, day, "13:00"), []);
 });

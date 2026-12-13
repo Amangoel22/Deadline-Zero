@@ -37,7 +37,7 @@ interface TaskContextType {
   loading: boolean;
   error: boolean;
   refresh: () => Promise<void>;
-  addTask: (task: Draft) => Promise<void>;
+  addTask: (task: Draft) => Promise<void | string>;
   updateTask: (id: string, data: Partial<Task>) => Promise<void>;
   deleteTask: (id: string) => Promise<void>;
 }
@@ -121,8 +121,22 @@ export function TaskProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   async function addTask(task: Draft) {
-    await api.post("/tasks", payload(task));
+    const {
+      data: { data: row },
+    } = await api.post("/tasks", payload(task));
     await refresh();
+    if (row.planningFailed)
+      return "Task saved. Automatic planning failed. Rebuild your plan on the dashboard.";
+    if (!row.slotStart)
+      return "Task saved without a time slot. Review availability and missed tasks on the dashboard.";
+    return (
+      "Scheduled for " +
+      row.plannedFor +
+      " · " +
+      row.slotStart +
+      " – " +
+      row.slotEnd
+    );
   }
   async function updateTask(id: string, data: Partial<Task>) {
     await api.patch("/tasks/" + id, payload(data));

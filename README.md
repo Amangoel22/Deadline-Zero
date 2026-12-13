@@ -5,45 +5,48 @@
   <p><a href="#how-it-works">How it works</a> · <a href="#progress-and-achievements">Achievements</a> · <a href="TECHNICAL.md#quick-start">Run locally</a> · <a href="TECHNICAL.md">Technical guide</a></p>
 </div>
 
-Deadline Zero turns open tasks into a plan for the time you have left today. It works around classes, meetings and other recurring commitments, recommends a task to start, and gives you a focused workspace to finish it.
-
-![Dashboard recommending Submit design portfolio, with a timed schedule and upcoming deadlines](docs/screenshots/dashboard.png)
+Deadline Zero turns open tasks into a seven-day plan starting with the time you have left today. It works around classes, meetings and other recurring commitments, recommends a task to start, and gives you a focused workspace to finish it.
 
 ## How it works
 
 ### 1. Give the planner your real schedule
 
-Set your time zone, waking hours and preferred work window. Add fixed commitments on the days they repeat. Then enter tasks with an estimated duration, priority and optional deadline. The calendar shows what is due, and the dashboard shows when you can work on it.
+Set your time zone and waking hours. Select **Set separate work hours** if you want a shorter workday. Add fixed commitments on the days they repeat. After changing hours in Settings, rebuild your plan on the dashboard.
 
-### 2. Build today's plan
+Give each task an estimate and a priority. Leave the deadline blank unless the task has a due date. Creating a task from Calendar fills in the selected deadline. To choose when you’ll work on it, use **Choose work date** or **Reschedule** in Tasks.
+
+**Scheduled today** shows booked sessions in time order. **Due today** and **Due later** use the deadline. In Calendar, a bar marks scheduled work and a dot marks a deadline. Select a day to see both lists.
+
+### 2. See what fits this week
+
+Once you save a routine, adding a task updates your schedule automatically. The planner looks at today and the next six days. It handles dates you explicitly chose first, then considers earlier deadlines before later ones. For equal deadlines, priority, urgency and estimated duration help decide the order.
 
 Imagine you have 45 minutes before class, a two-hour portfolio submission and a 30-minute reading assignment. The planner reserves class time and looks for a continuous two-hour slot for the portfolio. If the portfolio cannot fit anywhere today, it stays open and the shorter assignment can still make the plan.
 
-The default ranking weighs priority, deadline proximity and duration. You can opt into Gemini to reorder tasks. The scheduler still enforces your availability, and the default ranking works without an AI key.
+If a deadline looks tight, the dashboard shows the largest available block. You can revise your estimate, adjust your hours or accept a suggested split into two separate tasks. You can opt into Gemini to reorder tasks. The scheduler still enforces your availability, and the default ranking works without an AI key.
 
-**Missed a task?** The dashboard keeps it out of future plans until you choose **Reschedule** and confirm a work date. The original deadline stays visible. Build a plan on the chosen day to find a time.
+**Missed a task?** The dashboard keeps it out of future plans until you choose **Reschedule** and confirm a work date. The original deadline stays visible. The app suggests a recovery slot when one fits. You confirm the day, and the planner finds a time.
 
 ### 3. Start a mission
 
-Start the recommended task or pick another in Mission Center. Choose your work resources, start the timer and keep notes beside the countdown.
-
-![Active portfolio mission with countdown, focus passes, work resources, notes and recharge controls](docs/screenshots/focus.png)
+When a commitment starts within 15 minutes, the dashboard suggests a short task that fits or a break. Start the recommended task or pick another in Mission Center. Mission Center lists today’s remaining sessions in time order. Expand **Mission resources** to customize the list, or select **Begin Mission** right away.
 
 Switching tabs pauses the timer. When you return, you can confirm you were working, report a distraction or use a focus pass. The app measures time away and relies on your answer. It cannot see what you did in the other tab.
 
-Finish the mission to complete the task and earn XP. A high-priority mission starts at 70 XP. At 96% integrity it earns 67 XP. Ending a mission early without completing it leaves the task open.
+When the timer ends, you can request 5, 15 or 30 extra minutes. The planner checks for conflicts with commitments and adjusts remaining work. Finishing a mission updates the plan and shows a next step.
+
+Choose **End session** to review focus time. Select **Append quick notes to this task** to keep your notes. Otherwise they disappear when the session ends.
+
+- **End session, keep task open** records focus time so you can return to the task later.
+- **Mark task complete** closes the task and awards XP based on priority and integrity, even if you finish early. A high-priority mission starts at 70 XP. At 96% integrity it earns 67 XP.
 
 ## Progress and achievements
 
+If you repeatedly underestimate tasks in one category, the task editor can suggest a longer duration based on your recent focus sessions. You decide whether to use it.
+
 Analytics shows today's completed tasks, recent missions, focus time and a 30-day activity calendar. Each of the 15 achievements shows its requirement and current progress.
 
-![Achievement cards showing progress, a claimed First Task badge and a 100 XP badge ready to unlock](docs/screenshots/achievements.png)
-
 When you reach a milestone, follow the notification to **Analytics → Achievements** and select **Unlock**. Claimed badges stay in your collection even if a streak ends.
-
-<p align="center">
-  <img src="docs/screenshots/unlock.png" width="720" alt="First Task achievement celebration">
-</p>
 
 ## Run it locally
 
@@ -56,5 +59,3 @@ You'll need Node.js 24+, npm and PostgreSQL. Follow the [quick start](TECHNICAL.
 | Storage | PostgreSQL, Prisma |
 
 [Architecture](TECHNICAL.md#architecture) · [API reference](TECHNICAL.md#api) · [Testing](TECHNICAL.md#testing) · [Deployment](TECHNICAL.md#deployment)
-
-*Screenshots use a fictional demo account and sample tasks.*

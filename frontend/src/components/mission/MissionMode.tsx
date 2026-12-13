@@ -1,3 +1,4 @@
+import api from "../../lib/api";
 import { Mark } from "../Brand";
 import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -21,6 +22,11 @@ import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { Task } from "../../context/TaskContext";
 
+type SessionStats = {
+  focusTime: number;
+  integrity: number;
+  appendNotes?: string;
+};
 interface MissionModeProps {
   task: Task;
   session: { id: string; startedAt: string } | null;
@@ -28,8 +34,8 @@ interface MissionModeProps {
   problem: string;
   begin: () => Promise<boolean>;
   onClose: () => void;
-  onFinish: (stats: { focusTime: number; integrity: number }) => void;
-  onInterrupt: (stats: { focusTime: number; integrity: number }) => void;
+  onFinish: (stats: SessionStats) => void;
+  onInterrupt: (stats: SessionStats) => void;
 }
 
 export default function MissionMode({
@@ -44,7 +50,6 @@ export default function MissionMode({
 }: MissionModeProps) {
   const durationMatch = (task.duration || "").match(/(\d+)/);
   const initialMinutes = durationMatch ? parseInt(durationMatch[1]) : 45;
-  const initialSeconds = initialMinutes * 60;
 
   const [snapshot] = useState(() => {
     try {
@@ -55,6 +60,27 @@ export default function MissionMode({
       return null;
     }
   });
+  const [extra, setExtra] = useState<number>(snapshot?.extra ?? 0);
+  const [extending, setExtending] = useState(false);
+  const [extensionMessage, setExtensionMessage] = useState("");
+  const initialSeconds = initialMinutes * 60 + extra;
+  async function extend(minutes: number) {
+    if (!session || busy || extending) return;
+    setExtending(true);
+    setExtensionMessage("");
+    try {
+      await api.post("/missions/" + session.id + "/extend", { minutes });
+      setExtra((v) => v + minutes * 60);
+      addTimelineEvent("Extended by " + minutes + " min");
+      setExtensionMessage("Timer extended. Remaining work replanned.");
+    } catch {
+      setExtensionMessage(
+        "Couldn’t extend. Check for a fixed commitment, try fewer minutes or check your connection.",
+      );
+    } finally {
+      setExtending(false);
+    }
+  }
   const restored =
     snapshot?.focusTime ??
     (session
@@ -96,7 +122,18 @@ export default function MissionMode({
   const reducedIntegrity = Math.max(0, integrity - pendingPenalty);
 
   const isBriefing = !session;
-  const [notes, setNotes] = useState(snapshot?.notes || "");
+  const [notes, setNotes] = useState<string>(snapshot?.notes || "");
+  const [ending, setEnding] = useState(false);
+  const [saveNotes, setSaveNotes] = useState(false);
+  const endDialog = useRef<HTMLDialogElement>(null);
+  const tooLong =
+    [task.notes, notes.trim()].filter(Boolean).join("\n\n").length > 4000;
+  useEffect(() => {
+    const dialog = endDialog.current;
+    if (!ending || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [ending]);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [timeline, setTimeline] = useState<{ time: Date; event: string }[]>([]);
 
@@ -135,6 +172,7 @@ export default function MissionMode({
           awaySince,
           timeAway,
           interruptionStep,
+          extra,
           focusTime,
           integrity,
           tokens,
@@ -152,6 +190,7 @@ export default function MissionMode({
     interruptionStep,
     breakEnd,
     notes,
+    extra,
     focusTime,
     integrity,
     tokens,
@@ -159,6 +198,7 @@ export default function MissionMode({
   ]);
   useEffect(() => {
     if (
+      ending ||
       isBriefing ||
       isRecharging ||
       showInterruption ||
@@ -198,6 +238,7 @@ export default function MissionMode({
       document.removeEventListener("visibilitychange", visibility);
     };
   }, [
+    ending,
     isBriefing,
     isRecharging,
     showInterruption,
@@ -262,15 +303,16 @@ export default function MissionMode({
     setTimeAway(0);
   };
 
-  const handleLeave = () => {
-    if (!confirm("End this session and leave the task open?")) return;
-    onInterrupt({
-      integrity: showInterruption ? reducedIntegrity : integrity,
+  const endSession = (complete: boolean) => {
+    if (busy || extending || (complete && leaveTimeRef.current !== null))
+      return;
+    const submit = complete ? onFinish : onInterrupt;
+    setEnding(false);
+    submit({
       focusTime,
+      integrity: showInterruption ? reducedIntegrity : integrity,
+      appendNotes: saveNotes && notes.trim() ? notes.trim() : undefined,
     });
-  };
-  const handleFinish = () => {
-    if (leaveTimeRef.current === null) onFinish({ integrity, focusTime });
   };
   const progressPercent = (focusTime / initialSeconds) * 100;
   const handleBeginMission = async () => {
@@ -349,8 +391,8 @@ export default function MissionMode({
           >
             <X className="w-6 h-6" />
           </button>
-          <div className="w-full max-w-2xl bg-white/[0.02] border border-white/5 rounded-3xl p-8 md:p-12 backdrop-blur-md shadow-2xl relative">
-            <div className="flex flex-col items-center text-center space-y-6 mb-12">
+          <div className="w-full max-w-2xl bg-white/[0.02] border border-white/5 rounded-3xl p-5 md:p-10 backdrop-blur-md shadow-2xl relative">
+            <div className="flex flex-col items-center text-center space-y-4 mb-6">
               <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center mb-2">
                 <Target className="w-8 h-8 text-primary" />
               </div>
@@ -358,11 +400,11 @@ export default function MissionMode({
                 <span className="text-xs font-medium text-white/50 uppercase tracking-widest bg-white/5 px-3 py-1 rounded-full">
                   {task.category}
                 </span>
-                <h1 className="text-3xl md:text-4xl font-semibold tracking-tight text-white mt-4">
+                <h1 className="break-words max-w-full text-3xl md:text-4xl font-semibold tracking-tight text-white mt-4">
                   {task.title}
                 </h1>
               </div>
-              <div className="flex items-center gap-6 text-sm font-medium">
+              <div className="flex flex-wrap justify-center items-center gap-3 text-sm font-medium">
                 <span className="flex items-center gap-2 text-amber-400">
                   <Mark />
                   {task.priority.charAt(0).toUpperCase() +
@@ -374,25 +416,19 @@ export default function MissionMode({
                   <Clock className="w-4 h-4" /> {task.duration}
                 </span>
               </div>
-              <div className="mt-6 p-4 rounded-xl bg-white/5 border border-white/10 max-w-lg w-full text-left">
-                <p className="text-xs font-medium text-white/50 uppercase tracking-wider mb-2">
-                  Mission Goal
-                </p>
-                <p className="text-sm text-white/80">
-                  {task.notes || `Complete the selected task: ${task.title}`}
-                </p>
-              </div>
-              <p className="text-white/60 font-medium text-lg italic mt-4 max-w-md">
-                "Prepare your workspace before beginning."
-              </p>
+              {task.notes && (
+                <details className="w-full text-left rounded-xl bg-white/5 p-3">
+                  <summary className="cursor-pointer">Task notes</summary>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-sm text-white/80">
+                    {task.notes}
+                  </p>
+                </details>
+              )}
             </div>
-
-            <div className="space-y-6 mb-12">
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-medium text-white">
-                  Mission Resources
-                </h3>
-              </div>
+            <details className="space-y-4 mb-5">
+              <summary className="cursor-pointer text-base font-medium">
+                Mission resources · {selectedResources.length} selected
+              </summary>
               <p className="text-sm text-white/60">
                 Select the resources you expect to use during this mission.
               </p>
@@ -429,7 +465,7 @@ export default function MissionMode({
                   onChange={(e) => setCustomResource(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && addCustomResource()}
                   placeholder="Add custom resource..."
-                  className="flex-1 h-10 rounded-xl bg-white/5 border border-white/10 px-4 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-primary/50 transition-colors"
+                  className="min-w-0 flex-1 h-10 rounded-xl bg-white/5 border border-white/10 px-4 text-sm text-white placeholder:text-white/30 focus:outline-none focus:border-primary/50 transition-colors"
                 />
                 <Button
                   onClick={addCustomResource}
@@ -438,7 +474,7 @@ export default function MissionMode({
                   Add
                 </Button>
               </div>
-            </div>
+            </details>
 
             <p className="text-sm text-neutral-400 mb-4">
               Switching tabs pauses the timer immediately. Confirmed
@@ -455,7 +491,7 @@ export default function MissionMode({
       ) : (
         <div
           inert={showInterruption}
-          className="relative z-10 flex-1 flex flex-col max-w-7xl w-full mx-auto p-5 md:p-12 pb-28 md:pb-28 lg:pb-12"
+          className="relative z-10 flex-1 flex flex-col max-w-7xl w-full mx-auto p-5 md:p-12 pb-8 lg:pb-12"
         >
           {/* Header */}
           <header className="flex flex-wrap gap-4 items-center justify-between mb-8">
@@ -517,12 +553,12 @@ export default function MissionMode({
                 <Coffee className="w-4 h-4 mr-2 text-amber-400" /> Recharge
               </Button>
               <Button
-                aria-label="End session"
-                onClick={handleLeave}
-                variant="ghost"
-                className="rounded-full w-10 h-10 p-0 text-white/50 hover:text-white hover:bg-white/10 ml-2"
+                disabled={busy || extending}
+                onClick={() => setEnding(true)}
+                variant="outline"
+                className="h-10 rounded-full px-4"
               >
-                <X className="w-5 h-5" />
+                End session
               </Button>
             </div>
           </header>
@@ -605,9 +641,7 @@ export default function MissionMode({
                         </span>
                         <span className="text-sm font-medium text-white/50 uppercase tracking-widest mt-4 flex items-center gap-2">
                           <Clock className="w-4 h-4" />{" "}
-                          {timeLeft
-                            ? "Remaining time"
-                            : "Time is up · finish below"}
+                          {timeLeft ? "Remaining time" : "Time is up"}
                         </span>
                       </motion.div>
                     )}
@@ -615,6 +649,30 @@ export default function MissionMode({
                 </div>
               </div>
 
+              {!timeLeft && !isRecharging && (
+                <div className="mt-4 text-center">
+                  <p className="mb-3">Need more time?</p>
+                  <div className="flex flex-wrap gap-2 justify-center">
+                    {[5, 15, 30]
+                      .filter((n) => initialSeconds + n * 60 <= 86400)
+                      .map((n) => (
+                        <button
+                          key={n}
+                          disabled={extending || busy}
+                          className="action-secondary px-3"
+                          onClick={() => extend(n)}
+                        >
+                          +{n} min
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              )}
+              {extensionMessage && (
+                <p role="status" className="mt-3 text-sm text-neutral-300">
+                  {extensionMessage}
+                </p>
+              )}
               <div className="mt-12 w-full max-w-md space-y-2">
                 <div className="flex justify-between text-xs font-medium text-white/40 uppercase tracking-wider">
                   <span>Mission Progress</span>
@@ -673,15 +731,14 @@ export default function MissionMode({
                 </div>
               )}
 
-              {/* Quick notes · this session only Panel */}
+              {/* Quick notes */}
               <div className="rounded-2xl border border-white/5 bg-white/[0.02] overflow-hidden transition-all">
                 <button
                   onClick={() => setIsNotesOpen(!isNotesOpen)}
                   className="w-full p-4 flex items-center justify-between text-left hover:bg-white/[0.02] transition-colors"
                 >
                   <span className="text-sm font-medium text-white/70 flex items-center gap-2">
-                    <FileText className="w-4 h-4" /> Quick notes · this session
-                    only
+                    <FileText className="w-4 h-4" /> Quick notes
                   </span>
                   <ChevronRight
                     className={cn(
@@ -700,9 +757,10 @@ export default function MissionMode({
                     >
                       <div className="p-4 pt-0 border-t border-white/5 mt-2">
                         <textarea
+                          aria-label="Quick notes"
                           value={notes}
                           onChange={(e) => setNotes(e.target.value)}
-                          placeholder="Type any quick thoughts here..."
+                          placeholder="You can save these to the task when you end the session."
                           className="w-full h-32 bg-transparent border-none resize-none text-sm text-white/80 placeholder:text-white/30 focus:ring-0 focus:outline-none"
                         />
                       </div>
@@ -712,10 +770,11 @@ export default function MissionMode({
               </div>
 
               <Button
-                onClick={handleFinish}
-                className="max-lg:fixed max-lg:inset-x-5 max-lg:bottom-5 max-lg:z-30 lg:w-full h-14 rounded-2xl bg-white text-black font-medium text-lg hover:bg-white/90 hover:scale-[1.02] active:scale-[0.98] transition-all shadow-[0_0_30px_rgba(255,255,255,0.1)]"
+                disabled={busy || extending}
+                onClick={() => setEnding(true)}
+                className="w-full h-14 rounded-2xl text-lg"
               >
-                Finish Mission
+                Review &amp; end session
               </Button>
             </div>
           </div>
@@ -977,7 +1036,7 @@ export default function MissionMode({
                   <div className="flex flex-col sm:flex-row gap-3">
                     <Button
                       onClick={() => {
-                        handleLeave();
+                        setEnding(true);
                       }}
                       variant="outline"
                       className="flex-1 h-12 rounded-xl border-white/10 bg-white/5 hover:bg-white/10 text-white font-medium"
@@ -1026,6 +1085,67 @@ export default function MissionMode({
         )}
       </AnimatePresence>
 
+      <dialog
+        ref={endDialog}
+        aria-labelledby="end-title"
+        onCancel={() => setEnding(false)}
+        className="m-auto w-[min(92vw,26rem)] max-h-[90dvh] rounded-3xl p-6 bg-neutral-950 border border-white/15 text-white backdrop:bg-black/80 space-y-4"
+      >
+        <h2 id="end-title" className="text-xl font-semibold">
+          End this session?
+        </h2>
+        <p className="break-words">{task.title}</p>
+        <p className="text-sm text-neutral-300">
+          {Math.floor(focusTime / 60)}m {focusTime % 60}s focused. Ending saves
+          focus time. Only completing the task earns XP, based on priority and
+          integrity.
+        </p>
+        {notes.trim() && (
+          <div className="space-y-2">
+            <label className="flex gap-3 items-center">
+              <input
+                type="checkbox"
+                className="size-5 accent-primary"
+                checked={saveNotes}
+                onChange={(e) => setSaveNotes(e.target.checked)}
+              />
+              Append quick notes to this task
+            </label>
+            {!saveNotes && (
+              <p className="text-sm text-amber-200">
+                Unsaved quick notes will be discarded.
+              </p>
+            )}
+            {saveNotes && tooLong && (
+              <p role="alert" className="text-sm text-amber-200">
+                Shorten your notes. Task notes can hold 4,000 characters in
+                total.
+              </p>
+            )}
+          </div>
+        )}
+        <div className="grid gap-3">
+          <button className="action-secondary" onClick={() => setEnding(false)}>
+            Go back
+          </button>
+          <button
+            className="action-secondary"
+            disabled={saveNotes && tooLong}
+            onClick={() => endSession(false)}
+          >
+            End session, keep task open
+          </button>
+          {!showInterruption && (
+            <button
+              className="action-primary"
+              disabled={saveNotes && tooLong}
+              onClick={() => endSession(true)}
+            >
+              Mark task complete
+            </button>
+          )}
+        </div>
+      </dialog>
       {busy && (
         <div
           role="status"

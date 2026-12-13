@@ -1,4 +1,4 @@
-import {missed} from "../services/week.js";
+import { missed } from "../services/week.js";
 import { Router } from "express";
 import { z } from "zod";
 import db from "../config/prisma.js";
@@ -56,25 +56,28 @@ api.post(
   "/tasks",
   handle(async (userId, req) => {
     const data = task.parse(req.body);
-    const created=await db.task.create({
+    const created = await db.task.create({
       data: {
         ...data,
         userId,
         completedAt: data.status === "COMPLETED" ? new Date() : null,
       },
     });
-    const result=await autoPlan(userId);
-    return {...await db.task.findUniqueOrThrow({where:{id:created.id}}),planningFailed:!!result?.failed};
+    const result = await autoPlan(userId);
+    return {
+      ...(await db.task.findUniqueOrThrow({ where: { id: created.id } })),
+      planningFailed: !!result?.failed,
+    };
   }),
 );
 api.patch(
   "/tasks/:id",
-  handle((uid, req) => {
+  handle(async (uid, req) => {
     const data = task
       .partial()
       .refine((v) => Object.keys(v).length)
       .parse(req.body);
-    return db.$transaction(
+    const updated = await db.$transaction(
       async (tx) => {
         const key = where(uid, req);
         const current = await tx.task.findUniqueOrThrow({ where: key });
@@ -87,7 +90,10 @@ api.patch(
             where: { userId: uid },
           });
           const { today, clock } = planningClock(routine.timezone);
-          if (current.plannedFor === today && current.slotEnd > clock)
+          if (
+            current.plannedFor > today ||
+            (current.plannedFor === today && current.slotEnd > clock)
+          )
             Object.assign(data, {
               slotStart: null,
               slotEnd: null,
@@ -97,7 +103,8 @@ api.patch(
         if (data.status && data.status !== current.status) {
           if (["COMPLETED", "CANCELLED"].includes(data.status))
             Object.assign(data, {
-              fixedDate:false,plannedFor: null,
+              fixedDate: false,
+              plannedFor: null,
               slotStart: null,
               slotEnd: null,
               planMode: null,
@@ -113,6 +120,8 @@ api.patch(
       },
       { isolationLevel: "Serializable" },
     );
+    const result = await autoPlan(uid);
+    return { ...updated, planningFailed: !!result?.failed };
   }),
 );
 api.post(
@@ -124,26 +133,31 @@ api.post(
     z.string()
       .refine((d) => d >= today)
       .parse(date);
-    const changed=await db.task.update({
+    const changed = await db.task.update({
       where: {
         ...where(userId, req),
         status: { in: ["PENDING", "IN_PROGRESS"] },
         missions: { none: { status: "ACTIVE" } },
       },
       data: {
-        fixedDate:true,plannedFor: date,
+        fixedDate: true,
+        plannedFor: date,
         slotStart: null,
         slotEnd: null,
         planMode: null,
       },
     });
-    const result=await autoPlan(userId);
-    return {...changed,planningFailed:!!result?.failed};
+    const result = await autoPlan(userId);
+    return { ...changed, planningFailed: !!result?.failed };
   }),
 );
 api.delete(
   "/tasks/:id",
-  handle((uid, req) => db.task.delete({ where: where(uid, req) })),
+  handle(async (uid, req) => {
+    const row = await db.task.delete({ where: where(uid, req) });
+    await autoPlan(uid);
+    return row;
+  }),
 );
 
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -176,6 +190,13 @@ const routine = z
     commitments: z.array(commitment).max(100),
   })
   .refine((r) => r.wakeTime !== r.sleepTime)
+  .refine(({ wakeTime, sleepTime, preferredWorkStart, preferredWorkEnd }) => {
+    const start = preferredWorkStart ?? wakeTime;
+    const end = preferredWorkEnd ?? sleepTime;
+    if (start < wakeTime) return false;
+    if (sleepTime > wakeTime) return start < end && end <= sleepTime;
+    return start < end || end === sleepTime || end === "00:00";
+  })
   .refine(({ commitments }) =>
     commitments.every(
       (entry, index) =>
@@ -208,7 +229,13 @@ api.post(
         const { today, clock } = planningClock(old.timezone);
         // Keep expired blocks so changing availability cannot requeue missed work.
         await tx.task.updateMany({
-          where: { userId, OR:[{plannedFor:today,slotEnd:{gt:clock}},{plannedFor:{gt:today}}] },
+          where: {
+            userId,
+            OR: [
+              { plannedFor: today, slotEnd: { gt: clock } },
+              { plannedFor: { gt: today } },
+            ],
+          },
           data: { slotStart: null, slotEnd: null, planMode: null },
         });
       }
@@ -253,19 +280,21 @@ api.post(
 for (const action of ["complete", "interrupt"]) {
   api.patch(
     "/missions/:id/" + action,
-    handle(async (uid, req) => {const row=await finish(
+    handle(async (uid, req) => {
+      const row = await finish(
         uid,
         id.parse(req.params.id),
         action,
         z
           .strictObject({
+            appendNotes: z.string().trim().min(1).max(4000).optional(),
             focusTime: z.number().int().min(0).max(86400).default(0),
             focusIntegrity: z.number().int().min(0).max(100).default(100),
           })
           .parse(req.body ?? {}),
       );
-      const next=action==="complete"?await autoPlan(uid):null;
-      return {...row,planningFailed:!!next?.failed};
+      const next = action === "complete" ? await autoPlan(uid) : null;
+      return { ...row, planningFailed: !!next?.failed };
     }),
   );
 }
@@ -298,37 +327,109 @@ api.post("/achievements/:badgeId/unlock", async (req, res) => {
     return res.status(409).json({ message: "Achievement unavailable" });
   res.json({ success: true, data: result });
 });
-api.get("/plan/advice",handle(uid=>plan(uid,false,{preview:true})));
-api.get("/estimates",handle(async uid=>{
- const history=await db.mission.findMany({where:{userId:uid,status:"COMPLETED",timeFocused:{gte:60}},select:{timeFocused:true,task:{select:{category:true,estimatedDuration:true}}},orderBy:{endedAt:"desc"},take:100});
- const samples={};
- for(const {task,timeFocused} of history){
- if(!task.estimatedDuration)continue;
- (samples[task.category]??=[]).push(timeFocused/(task.estimatedDuration*60));
- }
- const factors={};
- for(const [category,values] of Object.entries(samples)){
- const recent=values.slice(0,10).sort((a,b)=>a-b);
- const median=recent[Math.floor((recent.length-1)/2)];
- if(recent.length>=3&&median>1.05)factors[category]={factor:Math.min(3,median),count:recent.length};
- }
- return factors;
-}));
-api.post("/tasks/:id/split",handle(async(uid,req)=>{
- const {minutes,total}=z.strictObject({minutes:z.number().int().positive(),total:z.number().int().max(1440)}).refine(v=>v.minutes<v.total).parse(req.body);
- await db.$transaction(async tx=>{
- const t=await tx.task.findUniqueOrThrow({where:{...where(uid,req),estimatedDuration:total,status:{in:["PENDING","IN_PROGRESS"]},missions:{none:{status:"ACTIVE"}}}});
- const routine=await tx.routine.findUniqueOrThrow({where:{userId:uid}});
- if(missed(t,planningClock(routine.timezone)))throw Object.assign(new Error("Missed"),{status:400});
- const title=t.title.slice(0,190);
- await tx.task.update({where:{id:t.id,updatedAt:t.updatedAt},data:{title:title+" (1/2)",estimatedDuration:minutes,slotStart:null,slotEnd:null,planMode:null}});
- await tx.task.create({data:{userId:uid,title:title+" (2/2)",category:t.category,description:t.description,deadline:t.deadline,priority:t.priority,estimatedDuration:total-minutes,plannedFor:t.fixedDate?t.plannedFor:null,fixedDate:t.fixedDate}});
- },{isolationLevel:"Serializable"});
- return autoPlan(uid);
-}));
-api.post("/missions/:id/extend",handle(async(uid,req)=>{
- const {minutes}=z.strictObject({minutes:z.union([z.literal(5),z.literal(15),z.literal(30)])}).parse(req.body);
- await db.mission.findUniqueOrThrow({where:{id:id.parse(req.params.id),userId:uid,status:"ACTIVE"}});
- return plan(uid,false,{reserve:minutes});
-}));
+api.get(
+  "/plan/advice",
+  handle((uid) => plan(uid, false, { preview: true })),
+);
+api.get(
+  "/estimates",
+  handle(async (uid) => {
+    const history = await db.mission.findMany({
+      where: { userId: uid, status: "COMPLETED", timeFocused: { gte: 60 } },
+      select: {
+        timeFocused: true,
+        task: { select: { category: true, estimatedDuration: true } },
+      },
+      orderBy: { endedAt: "desc" },
+      take: 100,
+    });
+    const samples = {};
+    for (const { task, timeFocused } of history) {
+      if (!task.estimatedDuration) continue;
+      (samples[task.category] ??= []).push(
+        timeFocused / (task.estimatedDuration * 60),
+      );
+    }
+    const factors = {};
+    for (const [category, values] of Object.entries(samples)) {
+      const recent = values.slice(0, 10).sort((a, b) => a - b);
+      const median = recent[Math.floor((recent.length - 1) / 2)];
+      if (recent.length >= 3 && median > 1.05)
+        factors[category] = {
+          factor: Math.min(3, median),
+          count: recent.length,
+        };
+    }
+    return factors;
+  }),
+);
+api.post(
+  "/tasks/:id/split",
+  handle(async (uid, req) => {
+    const { minutes, total } = z
+      .strictObject({
+        minutes: z.number().int().positive(),
+        total: z.number().int().max(1440),
+      })
+      .refine((v) => v.minutes < v.total)
+      .parse(req.body);
+    await db.$transaction(
+      async (tx) => {
+        const t = await tx.task.findUniqueOrThrow({
+          where: {
+            ...where(uid, req),
+            estimatedDuration: total,
+            status: { in: ["PENDING", "IN_PROGRESS"] },
+            missions: { none: { status: "ACTIVE" } },
+          },
+        });
+        const routine = await tx.routine.findUniqueOrThrow({
+          where: { userId: uid },
+        });
+        if (missed(t, planningClock(routine.timezone)))
+          throw Object.assign(new Error("Missed"), { status: 400 });
+        const title = t.title.slice(0, 190);
+        await tx.task.update({
+          where: { id: t.id, updatedAt: t.updatedAt },
+          data: {
+            title: title + " (1/2)",
+            estimatedDuration: minutes,
+            slotStart: null,
+            slotEnd: null,
+            planMode: null,
+          },
+        });
+        await tx.task.create({
+          data: {
+            userId: uid,
+            title: title + " (2/2)",
+            category: t.category,
+            description: t.description,
+            deadline: t.deadline,
+            priority: t.priority,
+            estimatedDuration: total - minutes,
+            plannedFor: t.fixedDate ? t.plannedFor : null,
+            fixedDate: t.fixedDate,
+          },
+        });
+      },
+      { isolationLevel: "Serializable" },
+    );
+    return autoPlan(uid);
+  }),
+);
+api.post(
+  "/missions/:id/extend",
+  handle(async (uid, req) => {
+    const { minutes } = z
+      .strictObject({
+        minutes: z.union([z.literal(5), z.literal(15), z.literal(30)]),
+      })
+      .parse(req.body);
+    await db.mission.findUniqueOrThrow({
+      where: { id: id.parse(req.params.id), userId: uid, status: "ACTIVE" },
+    });
+    return plan(uid, false, { reserve: minutes });
+  }),
+);
 export default api;

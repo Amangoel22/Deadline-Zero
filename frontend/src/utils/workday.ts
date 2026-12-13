@@ -1,3 +1,4 @@
+import type { Task } from "../context/TaskContext";
 import type { Routine } from "../context/RoutineContext";
 
 export function dayKey(date = new Date(), timezone?: string) {
@@ -54,4 +55,20 @@ export function freeMinutes(r: Routine, now = new Date()) {
     cursor = Math.max(cursor, minutes(block.endTime));
   }
   return free + Math.max(0, end - cursor);
+}
+
+export function scheduledOn(task: Task, date: string) {
+  return (
+    task.status !== "completed" &&
+    task.plannedFor === date &&
+    !!task.slotStart &&
+    !!task.slotEnd
+  );
+}
+
+// Calendar shows the entire day. The dashboard and mission picker skip elapsed slots.
+export function daySchedule(tasks: Task[], date: string, clock = "") {
+  return tasks
+    .filter((task) => scheduledOn(task, date) && task.slotEnd > clock)
+    .sort((a, b) => a.slotStart.localeCompare(b.slotStart));
 }

@@ -26,7 +26,7 @@ export function finish(
   userId,
   id,
   action,
-  { focusTime: seconds, focusIntegrity },
+  { focusTime: seconds, focusIntegrity, appendNotes },
 ) {
   return db.$transaction(async (tx) => {
     const where = { id, userId, status: "ACTIVE" };
@@ -49,6 +49,20 @@ export function finish(
         status: complete ? "COMPLETED" : "INTERRUPTED",
       },
     });
+    if (appendNotes) {
+      const key = { id: row.taskId, userId };
+      const { description } = await tx.task.findUniqueOrThrow({
+        where: key,
+        select: { description: true },
+      });
+      const updated = [description, appendNotes].filter(Boolean).join("\n\n");
+      if (updated.length > 4000)
+        throw Object.assign(new Error("Task notes too long"), { status: 400 });
+      await tx.task.update({
+        where: { ...key, description },
+        data: { description: updated },
+      });
+    }
     if (complete) {
       const task = await tx.task.update({
         where: {
@@ -59,7 +73,8 @@ export function finish(
         data: {
           status: "COMPLETED",
           completedAt: endedAt,
-          fixedDate:false,plannedFor: null,
+          fixedDate: false,
+          plannedFor: null,
           slotStart: null,
           slotEnd: null,
           planMode: null,

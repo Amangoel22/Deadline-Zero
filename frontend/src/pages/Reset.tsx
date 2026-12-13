@@ -23,9 +23,16 @@ export default function Reset() {
     >
       <h1 className="text-2xl">Reset password</h1>
       <p>
-        Contact the site operator to verify your identity and receive a
-        single-use code. It expires after 15 minutes.
+        Ask the person who set up your workspace for a recovery code. Share your
+        account email through your usual support channel. After verifying your
+        identity, they can issue a single-use code valid for 15 minutes. No
+        automated email is sent.
       </p>
+      {import.meta.env.VITE_RECOVERY_CONTACT?.trim() && (
+        <p className="break-words">
+          Support contact · {import.meta.env.VITE_RECOVERY_CONTACT.trim()}
+        </p>
+      )}
       <input
         required
         className="w-full border p-3"

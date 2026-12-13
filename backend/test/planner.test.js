@@ -47,3 +47,61 @@ test("missed blocks and overdue tasks need a new work date", () => {
   assert.equal(slots({ ...task, plannedFor: today, slotEnd: "08:01" }), 1);
   assert.equal(slots({ ...task, deadline: new Date(today) }), 1);
 });
+
+import { week, canExtend } from "../src/services/week.js";
+const clock = { today: "2026-01-05", clock: "11:00" };
+test("a full task can move to tomorrow, but a deadline today produces a split warning", () => {
+  const long = { ...task, estimatedDuration: 120 };
+  const future = week([long], routine, clock);
+  assert.equal(future.events[0].date, "2026-01-06");
+  assert.equal(future.issues[0].largest, 90);
+  const urgent = week(
+    [{ ...long, deadline: new Date(clock.today) }],
+    routine,
+    clock,
+  );
+  assert.equal(urgent.events.length, 0);
+  assert.equal(urgent.issues[0].largest, 90);
+});
+test("short work fills gaps, extensions reserve time, missed work stays a proposal", () => {
+  const short = { ...task, id: "b", estimatedDuration: 15 };
+  const late = { ...short, id: "c", plannedFor: "2026-01-04" };
+  const result = week([task, short, late], routine, clock);
+  assert.deepEqual(
+    result.events.map((s) => s.taskId),
+    ["b", "a"],
+  );
+  assert.equal(result.recovery[0].startTime, "12:30");
+  assert.equal(week([short], routine, clock, 15).events[0].startTime, "11:30");
+  assert.equal(
+    week(
+      [{ ...short, fixedDate: true, plannedFor: "2026-01-07" }],
+      routine,
+      clock,
+    ).events[0].date,
+    "2026-01-07",
+  );
+});
+
+test("extensions can finish at the start of class but cannot overlap it", () => {
+  assert.equal(canExtend(routine, clock, 15), true);
+  assert.equal(canExtend(routine, clock, 30), false);
+  assert.equal(canExtend(routine, { ...clock, clock: "11:15" }, 5), false);
+});
+
+test("separate working hours constrain both ends of a scheduled session", () => {
+  const hours = {
+    ...routine,
+    wakeTime: "07:00",
+    sleepTime: "23:00",
+    preferredWorkStart: "09:00",
+    preferredWorkEnd: "10:00",
+  };
+  assert.deepEqual(
+    schedule([task, { ...task, id: "b" }], hours, now).map((s) => [
+      s.startTime,
+      s.endTime,
+    ]),
+    [["09:00", "10:00"]],
+  );
+});

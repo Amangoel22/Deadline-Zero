@@ -23,6 +23,9 @@ databaseTest(
     for (const changes of [
       { timezone: "Invalid/Zone" },
       { sleepTime: "07:00" },
+      { preferredWorkStart: "06:00" },
+      { preferredWorkEnd: "23:00" },
+      { preferredWorkStart: "10:00", preferredWorkEnd: "09:00" },
       { commitments: [block, block] },
       { commitments: [{ ...block, daysOfWeek: [7] }] },
     ]) {
@@ -145,5 +148,46 @@ databaseTest(
       late.deadline.toISOString(),
     );
     assert.equal((await build()).length, 3);
+  },
+);
+
+databaseTest(
+  "new tasks receive slots and estimates use only the owner's completed focus history",
+  async (_t, { account, db }) => {
+    const a = await account(),
+      b = await account();
+    await a.request("routine", "POST", { ...routine, commitments: [] });
+    const task = (
+      await a.request("tasks", "POST", {
+        title: "Prepare",
+        category: "WORK",
+        estimatedDuration: 30,
+      })
+    ).data;
+    assert.ok(task.slotStart && task.slotEnd && task.plannedFor);
+    const mission = {
+      userId: a.id,
+      taskId: task.id,
+      status: "COMPLETED",
+      timeFocused: 2700,
+      endedAt: new Date(),
+    };
+    await db.mission.createMany({ data: [mission, mission] });
+    assert.deepEqual((await a.request("estimates")).data, {});
+    await db.mission.create({ data: mission });
+    assert.deepEqual((await a.request("estimates")).data.WORK, {
+      count: 3,
+      factor: 1.5,
+    });
+    assert.deepEqual((await b.request("estimates")).data, {});
+    const split = (u, minutes) =>
+      u.request("tasks/" + task.id + "/split", "POST", { minutes, total: 30 });
+    assert.equal((await split(b, 10)).status, 404);
+    assert.equal((await split(a, 30)).status, 400);
+    assert.equal((await split(a, 10)).status, 200);
+    assert.deepEqual(
+      (await a.request("tasks")).data.map((t) => t.estimatedDuration).sort(),
+      [10, 20],
+    );
   },
 );

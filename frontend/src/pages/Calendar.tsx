@@ -3,7 +3,13 @@ import { Link } from "react-router-dom";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useTasks } from "../context/TaskContext";
 import { useRoutine } from "../context/RoutineContext";
-import { dayKey, localDay, dueLabel } from "../utils/workday";
+import {
+  dayKey,
+  localDay,
+  dueLabel,
+  daySchedule,
+  scheduledOn,
+} from "../utils/workday";
 
 export default function Calendar() {
   const { tasks, loading, error, refresh } = useTasks();
@@ -18,9 +24,10 @@ export default function Calendar() {
     next.setMonth(next.getMonth() + delta);
     select(dayKey(next));
   };
-  const open = tasks.filter((t) => t.status !== "completed" && t.deadline);
+  const open = tasks.filter((t) => t.status !== "completed");
   const due = (key: string) =>
-    open.filter((t) => t.deadline.slice(0, 10) === key);
+    open.filter((t) => t.deadline?.slice(0, 10) === key);
+  const scheduled = daySchedule(open, selected);
   const days = Array.from({ length: 42 }, (_, i) => {
     const date = new Date(start);
     date.setDate(i - start.getDay() + 1);
@@ -80,7 +87,8 @@ export default function Calendar() {
             ))}
             {days.map((d) => {
               const key = dayKey(d),
-                count = due(key).length;
+                count = due(key).length,
+                sessions = open.filter((t) => scheduledOn(t, key)).length;
               return (
                 <button
                   className={
@@ -93,18 +101,25 @@ export default function Calendar() {
                   aria-pressed={selected === key}
                   onClick={() => select(key)}
                   key={key}
-                  aria-label={key + ", " + count + " open tasks"}
+                  aria-label={
+                    key + ", " + sessions + " scheduled, " + count + " due"
+                  }
                 >
                   {d.getDate()}
-                  {count > 0 && (
-                    <span className="absolute bottom-1 left-1/2 -translate-x-1/2 size-1.5 rounded-full bg-current" />
-                  )}
+                  <span className="absolute bottom-1 inset-x-0 flex justify-center gap-1">
+                    {sessions > 0 && (
+                      <span className="w-3 h-1.5 rounded-sm bg-current" />
+                    )}
+                    {count > 0 && (
+                      <span className="size-1.5 rounded-full bg-current" />
+                    )}
+                  </span>
                 </button>
               );
             })}
           </div>
           <p className="text-xs text-neutral-400 mt-4 px-2">
-            A dot marks a day with open deadlines.
+            A bar marks scheduled work. A dot marks a deadline.
           </p>
         </div>
         <div className="space-y-4 p-2">
@@ -126,6 +141,23 @@ export default function Calendar() {
               {c.title}
             </div>
           ))}
+          <h3 className="font-medium">Scheduled work</h3>
+          {!scheduled.length && (
+            <p className="text-neutral-400">No sessions scheduled.</p>
+          )}
+          {scheduled.map((t) => (
+            <Link
+              key={t.id}
+              to={"/mission?task=" + t.id}
+              className="block border-l-2 border-primary pl-3 break-words"
+            >
+              <span className="block text-sm text-neutral-300">
+                {t.slotStart} – {t.slotEnd}
+              </span>
+              {t.title}
+            </Link>
+          ))}
+          <h3 className="font-medium">Deadlines</h3>
           {!due(selected).length && (
             <p className="text-neutral-400">No tasks due.</p>
           )}
@@ -146,7 +178,7 @@ export default function Calendar() {
             to="/tasks"
             state={{ create: true, date: selected }}
           >
-            Add task for this day
+            Add task due this day
           </Link>
         </div>
       </div>

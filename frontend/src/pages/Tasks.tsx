@@ -9,15 +9,16 @@ import {
   type TaskCategory,
   type TaskPriority,
 } from "../context/TaskContext";
-import { dayKey, dueLabel } from "../utils/workday";
+import { dayKey, dueLabel, scheduledOn } from "../utils/workday";
 import { useRoutine } from "../context/RoutineContext";
 
 const categories = ["College", "Coding", "Personal", "Health", "Work"];
 const filters = [
   "Open",
-  "Today",
+  "Scheduled today",
+  "Due today",
   "Overdue",
-  "Upcoming",
+  "Due later",
   "High priority",
   "Completed",
   ...categories,
@@ -35,13 +36,15 @@ export default function Tasks() {
   const navigate = useNavigate();
   const [initialDate, setInitialDate] = useState(location.state?.date);
   useEffect(() => {
-    if (location.state?.create||location.state?.edit)
+    if (location.state?.create || location.state?.edit)
       navigate("/tasks", { replace: true, state: null });
   }, []);
   const [filter, setFilter] = useState("Open");
   const [search, setSearch] = useState("");
   const [draft, setDraft] = useState<Task | "new" | null>(
-    location.state?.create ? "new" : tasks.find(t=>t.id===location.state?.edit)??null,
+    location.state?.create
+      ? "new"
+      : (tasks.find((t) => t.id === location.state?.edit) ?? null),
   );
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -60,14 +63,18 @@ export default function Tasks() {
       )
         return false;
       const date = t.deadline?.slice(0, 10);
-      if (filter === "Today") return date === today;
-      if (filter === "Upcoming") return date > today;
+      if (filter === "Scheduled today") return scheduledOn(t, today);
+      if (filter === "Due today") return date === today;
+      if (filter === "Due later") return date > today;
       if (filter === "Overdue") return date && date < today;
       if (filter === "High priority") return rank[t.priority] >= 3;
       return !categories.includes(filter) || filter === t.category;
     })
     .sort(
       (a, b) =>
+        (filter === "Scheduled today"
+          ? a.slotStart.localeCompare(b.slotStart)
+          : 0) ||
         rank[b.priority] - rank[a.priority] ||
         (a.deadline || "z").localeCompare(b.deadline || "z"),
     );
@@ -111,14 +118,24 @@ export default function Tasks() {
           <button
             key={f}
             aria-pressed={filter === f}
-            onClick={() => setFilter(f)}
+            onClick={() => {
+              setMessage("");
+              setFilter(f);
+            }}
             className="rounded-full bg-white/5 px-4 py-2 text-sm text-neutral-300 aria-pressed:bg-white aria-pressed:text-black"
           >
             {f}
           </button>
         ))}
       </div>
-      {message && !draft && <p role="alert">{message}</p>}
+      {message && !draft && (
+        <p role="status" className="text-sm text-neutral-300">
+          {message}{" "}
+          <Link className="text-primary hover:underline" to="/dashboard">
+            View plan
+          </Link>
+        </p>
+      )}
       {error ? (
         <button className="action-secondary" onClick={refresh}>
           Tasks could not load. Retry
@@ -200,25 +217,29 @@ export default function Tasks() {
                       {dueLabel(t.deadline, today)}
                     </span>
                   </p>
-                  {!done &&
-                    routine &&
-                    (t.plannedFor ||
-                      (t.deadline && t.deadline.slice(0, 10) < today)) && (
-                      <div className="mt-3 flex flex-wrap gap-2 items-center text-sm">
-                        {t.plannedFor && (
-                          <span>
-                            Work date · {dueLabel(t.plannedFor, today)}{" "}
-                            {t.slotStart &&
-                              "· " + t.slotStart + " – " + t.slotEnd}
-                          </span>
-                        )}
-                        <RescheduleTask
-                          task={t}
-                          today={today}
-                          disabled={busy}
-                        />
-                      </div>
-                    )}
+                  {!done && routine && (
+                    <div className="mt-3 flex flex-wrap gap-2 items-center text-sm">
+                      {t.plannedFor && (
+                        <span>
+                          Work date · {dueLabel(t.plannedFor, today)}{" "}
+                          {t.slotStart &&
+                            "· " + t.slotStart + " – " + t.slotEnd}
+                        </span>
+                      )}
+                      <RescheduleTask
+                        task={t}
+                        today={today}
+                        onSaved={(date, failed) =>
+                          setMessage(
+                            failed
+                              ? "Work date saved. Rebuild your plan to find a time."
+                              : "Work date saved for " + date + ".",
+                          )
+                        }
+                        disabled={busy}
+                      />
+                    </div>
+                  )}
                   {t.notes && (
                     <p className="mt-2 text-sm text-neutral-300 line-clamp-2 break-words">
                       {t.notes}
@@ -271,7 +292,7 @@ export default function Tasks() {
       {draft && (
         <Editor
           task={draft === "new" ? undefined : draft}
-          today={initialDate || today}
+          initialDate={initialDate}
           busy={busy}
           message={message}
           close={() => {
@@ -282,7 +303,8 @@ export default function Tasks() {
           save={(data) =>
             change(async () => {
               if (draft === "new") {
-                await addTask(data);
+                const note = await addTask(data);
+                if (note) setMessage(note);
                 clear();
               } else await updateTask(draft.id, data);
               setInitialDate(null);
@@ -296,24 +318,32 @@ export default function Tasks() {
 }
 function Editor({
   task,
-  today,
+  initialDate,
   busy,
   message,
   close,
   save,
 }: {
   task?: Task;
-  today: string;
+  initialDate?: string;
   busy: boolean;
   message: string;
   close: () => void;
   save: (data: Omit<Task, "id" | "createdAt">) => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [category,setCategory]=useState(task?.category||"Work");
-  const [estimates,setEstimates]=useState<Record<string,{factor:number;count:number}>>({});
-  useEffect(()=>{api.get("/estimates").then(r=>setEstimates(r.data.data)).catch(()=>{})},[]);
-  const history=estimates[category.toUpperCase()];
+  const [category, setCategory] = useState(task?.category || "Work");
+  const [estimates, setEstimates] = useState<
+    Record<string, { factor: number; count: number }>
+  >({});
+  useEffect(() => {
+    api
+      .get("/estimates")
+      .then((r) => setEstimates(r.data.data))
+      .catch(() => {});
+  }, []);
+  const history = estimates[category.toUpperCase()];
+  const [adjusted, setAdjusted] = useState(false);
   const [duration, setDuration] = useState(
     String(parseInt(task?.duration || "45")),
   );
@@ -383,7 +413,9 @@ function Editor({
             name="deadline"
             className={field}
             type="date"
-            defaultValue={task ? task.deadline?.slice(0, 10) : today}
+            defaultValue={
+              task ? task.deadline?.slice(0, 10) : initialDate || ""
+            }
           />
         </label>
         <div className="grid grid-cols-2 gap-3">
@@ -392,7 +424,8 @@ function Editor({
             <select
               name="category"
               className={field}
-              value={category} onChange={e=>setCategory(e.target.value as TaskCategory)}
+              value={category}
+              onChange={(e) => setCategory(e.target.value as TaskCategory)}
             >
               {categories.map((c) => (
                 <option key={c}>{c}</option>
@@ -424,7 +457,36 @@ function Editor({
             className={field}
           />
         </label>
-        {history&&<p className="text-sm text-primary">Your last {history.count} {category} missions typically took {Math.round((history.factor-1)*100)}% longer than estimated. Consider adding a buffer.</p>}
+        {history && (
+          <p className="text-sm text-primary">
+            Your last {history.count} {category} missions typically took{" "}
+            {Math.round((history.factor - 1) * 100)}% longer than estimated.{" "}
+            {!adjusted && Number(duration) > 0 && Number(duration) < 1440 && (
+              <button
+                className="action-secondary mt-2"
+                type="button"
+                onClick={() => {
+                  setDuration(
+                    String(
+                      Math.min(
+                        1440,
+                        Math.ceil((Number(duration) * history.factor) / 5) * 5,
+                      ),
+                    ),
+                  );
+                  setAdjusted(true);
+                }}
+              >
+                Use{" "}
+                {Math.min(
+                  1440,
+                  Math.ceil((Number(duration) * history.factor) / 5) * 5,
+                )}{" "}
+                min
+              </button>
+            )}
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           {[15, 30, 45, 60, 90, 120].map((n) => (
             <button

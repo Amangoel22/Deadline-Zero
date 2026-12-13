@@ -8,10 +8,12 @@ export const finishMission = async (
   action: "complete" | "interrupt",
   focusTime: number,
   focusIntegrity: number,
+  appendNotes?: string,
 ) =>
   (
     await api.patch("/missions/" + id + "/" + action, {
       focusTime,
       focusIntegrity,
+      appendNotes,
     })
   ).data.data;

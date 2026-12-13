@@ -34,6 +34,15 @@ function Editor({ initial, setup }: { initial: Routine; setup: boolean }) {
   const navigate = useNavigate();
   const [wake, setWake] = useState(initial.wakeTime);
   const [sleep, setSleep] = useState(initial.sleepTime);
+  const [workStart, setWorkStart] = useState(
+    initial.preferredWorkStart || initial.wakeTime,
+  );
+  const [workEnd, setWorkEnd] = useState(
+    initial.preferredWorkEnd || initial.sleepTime,
+  );
+  const [customHours, setCustomHours] = useState(
+    workStart !== initial.wakeTime || workEnd !== initial.sleepTime,
+  );
   const [zone, setZone] = useState(initial.timezone);
   const [blocks, setBlocks] = useState<Commitment[]>(
     initial.commitments.map(({ title, startTime, endTime, daysOfWeek }) => ({
@@ -50,6 +59,14 @@ function Editor({ initial, setup }: { initial: Routine; setup: boolean }) {
   async function save() {
     if (wake === sleep)
       return setMessage("Choose different wake and sleep times.");
+    const validEnd =
+      sleep > wake
+        ? workStart < workEnd && workEnd <= sleep
+        : workStart < workEnd || workEnd === sleep || workEnd === "00:00";
+    if (customHours && (workStart < wake || !validEnd))
+      return setMessage(
+        "Choose a work window within your waking hours. Sessions stop at midnight.",
+      );
     for (const [i, b] of blocks.entries()) {
       if (!b.title.trim() || !b.daysOfWeek.length || b.startTime >= b.endTime)
         return setMessage(
@@ -77,14 +94,17 @@ function Editor({ initial, setup }: { initial: Routine; setup: boolean }) {
       await saveRoutine({
         wakeTime: wake,
         sleepTime: sleep,
-        preferredWorkStart: wake,
-        preferredWorkEnd: sleep,
+        preferredWorkStart: customHours ? workStart : wake,
+        preferredWorkEnd: customHours ? workEnd : sleep,
         timezone: zone,
         commitments: blocks,
       });
       if (!setup) await refresh();
       if (setup) navigate("/dashboard", { replace: true });
-      else setMessage("Routine saved. Your next plan will use these hours.");
+      else
+        setMessage(
+          "Routine saved. Rebuild the plan on your dashboard to update scheduled times.",
+        );
     } catch {
       setMessage(
         "Your changes couldn’t be saved. Check your connection and try again.",
@@ -110,8 +130,8 @@ function Editor({ initial, setup }: { initial: Routine; setup: boolean }) {
           {setup ? "When are you available?" : "Your routine"}
         </h1>
         <p className="mt-2 text-neutral-400">
-          We’ll schedule focus sessions between waking and bedtime, around your
-          fixed commitments.
+          We’ll schedule work during your waking hours, around fixed
+          commitments. You can set shorter work hours below.
         </p>
       </header>
       <fieldset disabled={busy} className="space-y-5 min-w-0 text-sm">
@@ -139,6 +159,50 @@ function Editor({ initial, setup }: { initial: Routine; setup: boolean }) {
             />
           </label>
         </div>
+        <label className="flex items-center gap-3">
+          <input
+            type="checkbox"
+            checked={customHours}
+            onChange={(e) => {
+              if (e.target.checked) {
+                setWorkStart(wake);
+                setWorkEnd(sleep);
+              }
+              setCustomHours(e.target.checked);
+            }}
+            className="size-5 accent-primary"
+          />
+          Set separate work hours
+        </label>
+        {customHours && (
+          <div className="grid grid-cols-2 gap-4">
+            <label>
+              Work starts
+              <input
+                type="time"
+                required
+                className={field}
+                value={workStart}
+                onChange={(e) => setWorkStart(e.target.value)}
+              />
+            </label>
+            <label>
+              Work ends
+              <input
+                type="time"
+                required
+                className={field}
+                value={workEnd}
+                onChange={(e) => setWorkEnd(e.target.value)}
+              />
+            </label>
+          </div>
+        )}
+        {sleep < wake && (
+          <p className="text-neutral-400">
+            Planning stops at midnight, even if bedtime is later.
+          </p>
+        )}
         <label className="block">
           Time zone
           <select
